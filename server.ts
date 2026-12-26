@@ -471,7 +471,7 @@ app.post('/api/generate', async (req, res) => {
 });
 
 async function startServer() {
-  const port = Number(process.env.PORT || 3000);
+  const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
   const distDir = path.resolve(__dirname, 'dist');
 
@@ -494,8 +494,8 @@ async function startServer() {
     });
   }
 
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`RéviBac server running on http://localhost:${port}`);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`RéviBac server running on http://localhost:${PORT}`);
   });
 }
 
