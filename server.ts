@@ -2,6 +2,8 @@ import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
+import mammoth from 'mammoth';
+import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
@@ -253,11 +255,56 @@ const DAILY_FEEDBACK_LIMIT = 3;
 
 const GENERATION_ROUTE_PATHS = [
   '/api/generate',
+  '/api/extract-course',
   '/api/analyze-course',
   '/api/generate-quiz',
   '/api/explain',
   '/api/tutor-chat',
 ];
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_COURSE_CHARS = 40000;
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_UPLOAD_BYTES,
+    files: 1,
+  },
+});
+
+type DetectedFileKind = 'pdf' | 'image' | 'docx' | 'txt';
+
+function detectAllowedFile(
+  originalName: string,
+  mimeType: string,
+): { kind: DetectedFileKind; normalizedMime: string } | null {
+  const ext = path.extname(originalName || '').toLowerCase();
+  const mime = (mimeType || '').toLowerCase().trim();
+
+  if (mime === 'application/pdf' || ext === '.pdf') {
+    return { kind: 'pdf', normalizedMime: 'application/pdf' };
+  }
+  if (mime === 'image/jpeg' || mime === 'image/jpg' || ext === '.jpg' || ext === '.jpeg') {
+    return { kind: 'image', normalizedMime: 'image/jpeg' };
+  }
+  if (mime === 'image/png' || ext === '.png') {
+    return { kind: 'image', normalizedMime: 'image/png' };
+  }
+  if (
+    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    ext === '.docx'
+  ) {
+    return {
+      kind: 'docx',
+      normalizedMime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    };
+  }
+  if (mime === 'text/plain' || ext === '.txt') {
+    return { kind: 'txt', normalizedMime: 'text/plain' };
+  }
+  return null;
+}
 
 const generationHitsByIp = new Map<string, number[]>();
 const feedbackHitsByIp = new Map<string, number[]>();
@@ -426,6 +473,147 @@ app.post('/api/feedback', (req, res) => {
   res.status(201).json({ ok: true });
 });
 
+app.post('/api/extract-course', (req, res) => {
+  upload.single('file')(req, res, async (uploadErr: unknown) => {
+    if (uploadErr) {
+      if (
+        uploadErr instanceof multer.MulterError &&
+        uploadErr.code === 'LIMIT_FILE_SIZE'
+      ) {
+        res.status(413).json({
+          error:
+            'Ce fichier dépasse la taille maximale autorisée (10 Mo). Essaie avec un fichier plus léger ou une photo moins lourde.',
+        });
+        return;
+      }
+      res.status(400).json({
+        error: 'Impossible de lire le fichier envoyé. Vérifie qu’il s’agit d’un PDF, JPG, PNG, Word (.docx) ou texte (.txt).',
+      });
+      return;
+    }
+
+    const file = req.file;
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      res.status(400).json({
+        error: 'Aucun fichier sélectionné ou fichier vide.',
+      });
+      return;
+    }
+
+    const detected = detectAllowedFile(file.originalname, file.mimetype);
+    if (!detected) {
+      res.status(400).json({
+        error:
+          'Format non accepté. Importe un fichier PDF, une image (JPG ou PNG), un document Word (.docx) ou un fichier texte (.txt).',
+      });
+      return;
+    }
+
+    try {
+      let extractedText = '';
+
+      if (detected.kind === 'txt') {
+        extractedText = file.buffer.toString('utf8');
+      } else if (detected.kind === 'docx') {
+        const result = await mammoth.extractRawText({ buffer: file.buffer });
+        extractedText = result.value || '';
+      } else {
+        const ai = getGeminiClient();
+        if (!ai) {
+          res.status(503).json({
+            error:
+              'Le service de lecture de documents n’est pas encore configuré. Vérifie la clé Gemini dans Settings > Secrets.',
+          });
+          return;
+        }
+
+        const base64Data = file.buffer.toString('base64');
+        const mediaBlock =
+          detected.kind === 'pdf'
+            ? {
+                type: 'document' as const,
+                mime_type: detected.normalizedMime,
+                data: base64Data,
+              }
+            : {
+                type: 'image' as const,
+                mime_type: detected.normalizedMime,
+                data: base64Data,
+              };
+
+        const extractionPrompt = [
+          'Transcris intégralement et fidèlement tout le texte lisible de ce cours (imprimé ou manuscrit).',
+          'Conserve les titres, sous-titres, listes, définitions, dates, chiffres et formules tels qu’ils apparaissent.',
+          'N’ajoute aucune information extérieure, aucun résumé, aucune remarque et aucun commentaire.',
+          'Si un mot manuscrit est incertain, fais au mieux sans inventer de paragraphe.',
+          'Renvoie uniquement le texte brut du cours.',
+        ].join('\n');
+
+        const interaction = await callGeminiWithRetry(ai, {
+          model: 'gemini-helium',
+          input: [
+            mediaBlock,
+            {
+              type: 'text',
+              text: extractionPrompt,
+            },
+          ],
+          store: false,
+          generation_config: {
+            thinking_level: 'low',
+          },
+        });
+
+        extractedText = (interaction as { output_text?: string }).output_text || '';
+      }
+
+      const cleaned = extractedText.replace(/\r\n/g, '\n').trim();
+      if (!cleaned) {
+        res.status(422).json({
+          error:
+            'Aucun texte lisible n’a été trouvé dans ce fichier. Essaie avec une photo plus nette ou un autre document.',
+        });
+        return;
+      }
+
+      const truncated = cleaned.length > MAX_COURSE_CHARS;
+      const finalText = truncated ? cleaned.slice(0, MAX_COURSE_CHARS) : cleaned;
+
+      res.json({
+        text: finalText,
+        fileName: path.basename(file.originalname || 'cours'),
+        truncated,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Erreur inconnue';
+      const status =
+        (err as { status?: number; code?: number; response?: { status?: number } })?.status ??
+        (err as { status?: number; code?: number; response?: { status?: number } })?.code ??
+        (err as { response?: { status?: number } })?.response?.status;
+
+      console.error('[api/extract-course] error:', status, message);
+
+      if (status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(message)) {
+        res.status(403).json({
+          error: 'La clé API Gemini est invalide ou inaccessible. Vérifie-la dans Settings > Secrets.',
+        });
+        return;
+      }
+      if (status === 429 || /RESOURCE_EXHAUSTED/i.test(message)) {
+        res.status(429).json({
+          error: 'Limite de requêtes atteinte pour le moment. Patiente quelques secondes puis réessaie.',
+        });
+        return;
+      }
+
+      res.status(500).json({
+        error:
+          'Impossible d’extraire le texte de ce fichier pour le moment. Réessaie ou colle ton texte directement.',
+      });
+    }
+  });
+});
+
 app.post('/api/generate', async (req, res) => {
   try {
     const body = req.body ?? {};
@@ -467,7 +655,7 @@ app.post('/api/generate', async (req, res) => {
     }
 
     const systemInstruction = [
-      'Tu es un professeur de lycée français bienveillant et rigoureux qui crée des supports de révision pour RéviBac.',
+      'Tu es un professeur de lycée bienveillant et rigoureux qui crée des supports de révision pour TekkiBac.',
       'RÈGLE ABSOLUE : tu dois utiliser UNIQUEMENT les informations présentes dans le texte du cours fourni par l’élève.',
       'Ne complète JAMAIS avec tes connaissances extérieures : n’invente aucune date, aucun auteur, aucune formule, aucun chiffre, aucune définition absente du texte.',
       'Si le texte ne contient pas de dates ou de formules, renvoie un tableau vide pour datesAndFormulas.',
@@ -676,7 +864,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`RéviBac server running on http://localhost:${PORT}`);
+    console.log(`TekkiBac server running on http://localhost:${PORT}`);
   });
 }
 

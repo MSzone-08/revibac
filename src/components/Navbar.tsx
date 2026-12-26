@@ -32,7 +32,7 @@ export function Navbar({ currentView, onNavigate, hasSheets }: NavbarProps) {
           onClick={() => handleNav('landing')}
           className="font-display text-xl font-bold tracking-tight text-[#111827] hover:text-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          RéviBac
+          TekkiBac
         </button>
 
         {/* Zone 2: Clean single-line navigation links */}

@@ -100,7 +100,7 @@ export function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
               Donner mon avis
             </h2>
             <p className="mt-1 text-sm text-[#6B7280]">
-              Sans compte ni inscription. Ton retour aide à améliorer RéviBac.
+              Sans compte ni inscription. Ton retour aide à améliorer TekkiBac.
             </p>
           </div>
           <button
@@ -123,7 +123,7 @@ export function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
                 Merci pour ton avis !
               </p>
               <p className="mt-1.5 text-sm text-[#4B5563]">
-                Il a bien été transmis et va nous aider à rendre RéviBac encore plus utile pour tes révisions.
+                Il a bien été transmis et va nous aider à rendre TekkiBac encore plus utile pour tes révisions.
               </p>
             </div>
             <button

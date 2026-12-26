@@ -1,6 +1,6 @@
 {
-  "name": "RéviBac",
-  "description": "Colle ton cours, obtiens ta fiche de révision structurée, tes flashcards en répétition espacée et ton quiz corrigé pour réussir le baccalauréat.",
+  "name": "TekkiBac",
+  "description": "Colle ton cours ou importe un fichier, obtiens ta fiche de révision structurée, tes flashcards en répétition espacée et ton quiz corrigé pour réussir ton bac.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, ArrowRight, Clock, FileText, Loader2, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Loader2,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
 import { COURSE_SAMPLES } from '../data/samples';
 import { createInitialFlashcard } from '../lib/sm2';
 import {
@@ -24,6 +33,24 @@ const LOADING_MESSAGES = [
   'Préparation du quiz avec correction immédiate…',
 ];
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const ACCEPTED_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png', '.docx', '.txt'];
+const ACCEPTED_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+]);
+
+function isAcceptedFile(file: File): boolean {
+  const lowerName = file.name.toLowerCase();
+  const hasValidExt = ACCEPTED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+  const hasValidMime = ACCEPTED_MIME_TYPES.has((file.type || '').toLowerCase());
+  return hasValidExt || hasValidMime;
+}
+
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -39,9 +66,13 @@ export function GeneratorView({
   const [customTitle, setCustomTitle] = useState('');
   const [courseText, setCourseText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
   const [loadingStep, setLoadingStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isLimitReached, setIsLimitReached] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (initialSubject) {
@@ -74,7 +105,115 @@ export function GeneratorView({
     setGrade(sample.grade);
     setCustomTitle(sample.title);
     setCourseText(sample.text);
+    setImportNotice(null);
     setError(null);
+    setIsLimitReached(false);
+  };
+
+  const handleFileImport = async (file: File) => {
+    setError(null);
+    setImportNotice(null);
+    setIsLimitReached(false);
+
+    if (!isAcceptedFile(file)) {
+      setError(
+        'Format non accepté. Importe un fichier PDF, une image (JPG ou PNG), un document Word (.docx) ou un fichier texte (.txt).',
+      );
+      return;
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError(
+        'Ce fichier dépasse la taille maximale autorisée (10 Mo). Essaie avec un fichier plus léger ou une photo moins lourde.',
+      );
+      return;
+    }
+
+    if (file.size === 0) {
+      setError('Ce fichier semble vide. Choisis un autre document.');
+      return;
+    }
+
+    setIsExtracting(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const response = await fetch('/api/extract-course', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || typeof data.text !== 'string') {
+        if (response.status === 429 && data?.code === 'DAILY_LIMIT_REACHED') {
+          setIsLimitReached(true);
+          setError(
+            data.error ??
+              'Tu as atteint ta limite gratuite du jour (5 générations). Reviens demain, ou passe en illimité bientôt.',
+          );
+        } else {
+          setError(
+            data?.error ??
+              'Impossible d’extraire le texte de ce fichier. Réessaie ou colle ton texte directement.',
+          );
+        }
+        return;
+      }
+
+      const extracted = data.text.trim();
+      setCourseText((prev) => {
+        const existing = prev.trim();
+        if (!existing) return extracted;
+        const combined = `${existing}\n\n${extracted}`;
+        return combined.slice(0, 40000);
+      });
+
+      const safeName =
+        typeof data.fileName === 'string' && data.fileName ? data.fileName : file.name;
+      setImportNotice(
+        data.truncated
+          ? `Texte extrait de « ${safeName} » (limité aux 40 000 premiers caractères). Relis-le et modifie-le si besoin avant de générer ta fiche.`
+          : `Texte extrait de « ${safeName} ». Tu peux le relire et le modifier avant de générer ta fiche.`,
+      );
+    } catch {
+      setError(
+        'Connexion interrompue pendant l’import du fichier. Vérifie ta connexion puis réessaie.',
+      );
+    } finally {
+      setIsExtracting(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+    if (isLoading || isExtracting) return;
+    const droppedFile = event.dataTransfer.files?.[0];
+    if (droppedFile) {
+      void handleFileImport(droppedFile);
+    }
+  };
+
+  const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isLoading && !isExtracting && !isDragging) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      return;
+    }
+    setIsDragging(false);
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -270,26 +409,29 @@ export function GeneratorView({
           </div>
         </div>
 
-        {/* Course Text Area */}
+        {/* Course Text Area + File Import */}
         <div>
-          <div className="flex items-center justify-between gap-4 mb-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
             <label
               htmlFor="course-text"
               className="text-sm font-semibold text-[#111827]"
             >
-              3. Colle le texte de ton cours ou tes notes
+              3. Colle le texte de ton cours ou importe un fichier
             </label>
+
             <div className="flex items-center gap-3 text-xs text-[#6B7280] tabular-nums">
               <span>{wordCount} mot{wordCount > 1 ? 's' : ''}</span>
               <span aria-hidden="true">·</span>
               <span>{trimmedLength.toLocaleString('fr-FR')} / 40 000 car.</span>
-              {courseText.length > 0 && !isLoading && (
+              {courseText.length > 0 && !isLoading && !isExtracting && (
                 <button
                   type="button"
                   onClick={() => {
                     setCourseText('');
                     setCustomTitle('');
+                    setImportNotice(null);
                     setError(null);
+                    setIsLimitReached(false);
                   }}
                   className="inline-flex items-center gap-1 text-[#4B5563] hover:text-[#B91C1C] transition-colors cursor-pointer"
                 >
@@ -300,20 +442,88 @@ export function GeneratorView({
             </div>
           </div>
 
-          <textarea
-            id="course-text"
-            rows={11}
-            disabled={isLoading}
-            value={courseText}
-            onChange={(e) => {
-              setCourseText(e.target.value);
-              if (error) setError(null);
-            }}
-            placeholder="Colle ici ton cours, un paragraphe de manuel ou tes notes de classe…"
-            className="w-full p-4 text-sm sm:text-base leading-relaxed text-[#111827] bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl placeholder:text-[#9CA3AF] focus:bg-white focus:border-[#1D4ED8] focus:outline-none transition-colors resize-y disabled:opacity-60"
-          />
+          {/* Prominent import button (large & full-width on mobile) */}
+          <div className="mb-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.docx,.txt,application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+              className="sr-only"
+              disabled={isLoading || isExtracting}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  void handleFileImport(file);
+                }
+              }}
+            />
+            <button
+              type="button"
+              disabled={isLoading || isExtracting}
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] hover:bg-[#DBEAFE] rounded-xl transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {isExtracting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                  Extraction du texte en cours…
+                </>
+              ) : (
+                <>
+                  <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Importer mon cours (PDF, photo, Word)
+                </>
+              )}
+            </button>
+            <span className="text-xs text-[#6B7280] leading-snug">
+              Glisse-dépose aussi ton fichier dans la zone ci-dessous · PDF, JPG, PNG, .docx ou .txt · 10 Mo max
+            </span>
+          </div>
+
+          {importNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-3 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] text-sm"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{importNotice}</span>
+            </div>
+          )}
+
+          <div
+            onDrop={handleDrop}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            className={`relative rounded-xl transition-colors ${
+              isDragging ? 'ring-2 ring-[#1D4ED8] bg-[#EFF6FF]/60' : ''
+            }`}
+          >
+            <textarea
+              id="course-text"
+              rows={11}
+              disabled={isLoading || isExtracting}
+              value={courseText}
+              onChange={(e) => {
+                setCourseText(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="Colle ici ton cours, un paragraphe de manuel, ou dépose un fichier (PDF, photo de cours, Word, .txt)…"
+              className={`w-full p-4 text-sm sm:text-base leading-relaxed text-[#111827] bg-[#F9FAFB] border rounded-xl placeholder:text-[#9CA3AF] focus:bg-white focus:border-[#1D4ED8] focus:outline-none transition-colors resize-y disabled:opacity-60 ${
+                isDragging ? 'border-[#1D4ED8] border-dashed' : 'border-[#D1D5DB]'
+              }`}
+            />
+            {isDragging && (
+              <div className="pointer-events-none absolute inset-0 rounded-xl bg-[#EFF6FF]/85 border-2 border-dashed border-[#1D4ED8] flex items-center justify-center">
+                <p className="text-sm font-semibold text-[#1D4ED8] inline-flex items-center gap-2">
+                  <Upload className="w-4 h-4" />
+                  Dépose ton fichier ici pour extraire le texte
+                </p>
+              </div>
+            )}
+          </div>
           <p className="mt-2 text-xs text-[#6B7280]">
-            Minimum 80 caractères. Plus ton texte est structuré et clair, plus tes flashcards et questions seront précises.
+            Minimum 80 caractères. Tu peux toujours corriger ou compléter le texte importé avant de générer ta fiche.
           </p>
         </div>
 
@@ -364,7 +574,7 @@ export function GeneratorView({
 
           <button
             type="submit"
-            disabled={isLoading || trimmedLength < 10}
+            disabled={isLoading || isExtracting || trimmedLength < 10}
             className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm sm:text-base font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isLoading ? (

@@ -22,7 +22,7 @@ const STEPS = [
     number: '02.',
     title: 'Obtiens fiche, flashcards et quiz',
     description:
-      'RéviBac structure l’essentiel (titres, définitions, dates, formules) et crée des questions tirées uniquement de ton texte.',
+      'TekkiBac structure l’essentiel (titres, définitions, dates, formules) et crée des questions tirées uniquement de ton texte.',
   },
   {
     number: '03.',
@@ -177,7 +177,7 @@ export function LandingView({
               Rien d’inventé : chaque réponse s’appuie sur ton cours.
             </h2>
             <p className="mt-4 text-base text-[#4B5563] leading-relaxed max-w-2xl">
-              Pour éviter les hors-programme ou les informations erronées, RéviBac s’interdit d’ajouter des connaissances extérieures. Sous chaque flashcard et chaque correction de quiz, tu retrouves l’extrait exact tiré de ton texte.
+              Pour éviter les hors-programme ou les informations erronées, TekkiBac s’interdit d’ajouter des connaissances extérieures. Sous chaque flashcard et chaque correction de quiz, tu retrouves l’extrait exact tiré de ton texte.
             </p>
 
             {/* Concrete example preview */}

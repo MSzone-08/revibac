@@ -15,10 +15,10 @@ export function Footer({ onNavigate }: FooterProps) {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
           <div>
             <span className="font-display text-lg font-bold text-[#111827]">
-              RéviBac
+              TekkiBac
             </span>
             <p className="mt-1 text-sm text-[#6B7280]">
-              Tes révisions du baccalauréat, sauvegardées directement dans ton navigateur.
+              Tes révisions pour ton bac, sauvegardées directement dans ton navigateur.
             </p>
           </div>
           <nav
