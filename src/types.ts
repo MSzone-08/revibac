@@ -1,0 +1,152 @@
+export type Subject =
+  | 'Histoire-Géographie'
+  | 'Français'
+  | 'Philosophie'
+  | 'Mathématiques'
+  | 'Physique-Chimie'
+  | 'SVT'
+  | 'SES'
+  | 'Langues';
+
+export const SUBJECTS: Subject[] = [
+  'Histoire-Géographie',
+  'Français',
+  'Philosophie',
+  'Mathématiques',
+  'Physique-Chimie',
+  'SVT',
+  'SES',
+  'Langues',
+];
+
+export type GradeLevel = 'Seconde' | 'Première' | 'Terminale';
+
+export const GRADE_LEVELS: GradeLevel[] = ['Seconde', 'Première', 'Terminale'];
+
+export type AppView =
+  | 'landing'
+  | 'generator'
+  | 'library'
+  | 'study'
+  | 'planner'
+  | 'dashboard';
+
+export type StudyTab = 'fiche' | 'flashcards' | 'quiz' | 'source';
+
+export type CardRating = 'je_sais' | 'a_revoir' | 'je_ne_sais_pas';
+
+export type CardMasteryStatus = 'new' | 'learning' | 'review' | 'mastered';
+
+export interface FicheSection {
+  heading: string;
+  keyPoints: string[];
+}
+
+export interface DefinitionItem {
+  term: string;
+  definition: string;
+  sourceExcerpt: string;
+  excerptVerified: boolean;
+}
+
+export interface DateFormulaItem {
+  label: string;
+  value: string;
+  kind: 'date' | 'formule' | 'repere';
+  sourceExcerpt: string;
+  excerptVerified: boolean;
+}
+
+export interface Flashcard {
+  id: string;
+  question: string;
+  answer: string;
+  sourceExcerpt: string;
+  excerptVerified: boolean;
+  // Spaced repetition state
+  repetitions: number;
+  intervalDays: number;
+  easeFactor: number;
+  lapses: number;
+  lastRating?: CardRating;
+  lastReviewedAt?: string;
+  nextReviewAt: string; // ISO date string
+  status: CardMasteryStatus;
+}
+
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  sourceExcerpt: string;
+  excerptVerified: boolean;
+}
+
+export interface QuizAttempt {
+  date: string;
+  score: number;
+  total: number;
+}
+
+export interface StudySheet {
+  id: string;
+  title: string;
+  subject: Subject;
+  grade: GradeLevel;
+  courseText: string;
+  summary: string;
+  sections: FicheSection[];
+  definitions: DefinitionItem[];
+  datesAndFormulas: DateFormulaItem[];
+  flashcards: Flashcard[];
+  quiz: QuizQuestion[];
+  quizHistory: QuizAttempt[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SessionKind = 'fiche' | 'flashcards' | 'quiz' | 'difficile' | 'bilan';
+
+export interface PlanSession {
+  id: string;
+  date: string; // YYYY-MM-DD
+  subject: Subject;
+  kind: SessionKind;
+  durationMinutes: number;
+  label: string;
+  detail: string;
+  sheetId?: string;
+  priority: 'normal' | 'high';
+}
+
+export interface PlanConfig {
+  examDate: string; // YYYY-MM-DD
+  subjects: Subject[];
+  dailyMinutes: number;
+  completedSessionIds: string[];
+  createdAt: string;
+}
+
+export interface GeneratedStudyPackResponse {
+  title: string;
+  summary: string;
+  sections: FicheSection[];
+  definitions: DefinitionItem[];
+  datesAndFormulas: DateFormulaItem[];
+  flashcards: Array<{
+    question: string;
+    answer: string;
+    sourceExcerpt: string;
+    excerptVerified: boolean;
+  }>;
+  quiz: Array<{
+    question: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+    sourceExcerpt: string;
+    excerptVerified: boolean;
+  }>;
+}

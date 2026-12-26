@@ -1,0 +1,266 @@
+import { useMemo, useState } from 'react';
+import { ArrowRight, Plus, Search, Trash2 } from 'lucide-react';
+import { formatShortDateFR, isCardDue } from '../lib/sm2';
+import { SUBJECTS, type StudySheet, type StudyTab, type Subject } from '../types';
+
+interface LibraryViewProps {
+  sheets: StudySheet[];
+  onOpenSheet: (sheetId: string, tab?: StudyTab) => void;
+  onCreateNew: (subject?: Subject) => void;
+  onDeleteSheet: (sheetId: string) => void;
+}
+
+export function LibraryView({
+  sheets,
+  onOpenSheet,
+  onCreateNew,
+  onDeleteSheet,
+}: LibraryViewProps) {
+  const [selectedSubject, setSelectedSubject] = useState<Subject | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+
+  const presentSubjects = useMemo(() => {
+    const set = new Set<Subject>();
+    for (const s of sheets) set.add(s.subject);
+    return SUBJECTS.filter((sub) => set.has(sub));
+  }, [sheets]);
+
+  const filteredSheets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return [...sheets]
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .filter((s) => {
+        if (selectedSubject !== 'all' && s.subject !== selectedSubject) return false;
+        if (!q) return true;
+        return (
+          s.title.toLowerCase().includes(q) ||
+          s.subject.toLowerCase().includes(q) ||
+          s.grade.toLowerCase().includes(q)
+        );
+      });
+  }, [sheets, selectedSubject, searchQuery]);
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 lg:py-14 animate-fade-in">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+        <div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#111827] tracking-tight">
+            Mes fiches de révision
+          </h1>
+          <p className="mt-2 text-sm sm:text-base text-[#4B5563]">
+            {sheets.length > 0
+              ? `Tu as ${sheets.length} fiche${sheets.length > 1 ? 's' : ''} sauvegardée${sheets.length > 1 ? 's' : ''} dans ton navigateur.`
+              : 'Toutes tes fiches générées apparaîtront ici automatiquement.'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            onCreateNew(selectedSubject !== 'all' ? selectedSubject : undefined)
+          }
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          Nouvelle fiche
+        </button>
+      </div>
+
+      {sheets.length === 0 ? (
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-10 text-center">
+          <h2 className="font-display text-xl font-semibold text-[#111827]">
+            Aucune fiche pour l’instant
+          </h2>
+          <p className="mt-2 text-sm sm:text-base text-[#4B5563] max-w-md mx-auto">
+            Colle ton premier cours pour générer automatiquement ta fiche structurée, tes flashcards et ton quiz.
+          </p>
+          <button
+            type="button"
+            onClick={() => onCreateNew()}
+            className="mt-6 inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
+          >
+            Créer ma première fiche
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {/* Search & subject filter controls */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="relative w-full sm:max-w-xs">
+              <Search
+                className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Rechercher un chapitre…"
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#D1D5DB] rounded-lg text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#1D4ED8] focus:outline-none"
+              />
+            </div>
+
+            {presentSubjects.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F1F3F6] rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubject('all')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                    selectedSubject === 'all'
+                      ? 'bg-white text-[#111827] shadow-sm'
+                      : 'text-[#4B5563] hover:text-[#111827]'
+                  }`}
+                >
+                  Toutes
+                </button>
+                {presentSubjects.map((sub) => (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() => setSelectedSubject(sub)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      selectedSubject === sub
+                        ? 'bg-white text-[#111827] shadow-sm'
+                        : 'text-[#4B5563] hover:text-[#111827]'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Sheet list */}
+          {filteredSheets.length === 0 ? (
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-8 text-center text-sm text-[#6B7280]">
+              Aucune fiche ne correspond à ta recherche.
+            </div>
+          ) : (
+            <div className="bg-white border border-[#E5E7EB] rounded-2xl divide-y divide-[#E5E7EB] overflow-hidden">
+              {filteredSheets.map((sheet) => {
+                const totalCards = sheet.flashcards.length;
+                const mastered = sheet.flashcards.filter((c) => c.status === 'mastered').length;
+                const due = sheet.flashcards.filter((c) => isCardDue(c)).length;
+                const masteryPct =
+                  totalCards > 0 ? Math.round((mastered / totalCards) * 100) : 0;
+                const lastQuiz = sheet.quizHistory[0];
+
+                return (
+                  <div
+                    key={sheet.id}
+                    className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 hover:bg-[#F9FAFB] transition-colors"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs text-[#6B7280] flex flex-wrap items-center gap-2 tabular-nums">
+                        <span className="font-medium text-[#1D4ED8]">{sheet.subject}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{sheet.grade}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Mise à jour le {formatShortDateFR(sheet.updatedAt)}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSheet(sheet.id, 'fiche')}
+                        className="mt-1.5 text-left font-display text-lg sm:text-xl font-semibold text-[#111827] hover:text-[#1D4ED8] transition-colors block truncate w-full cursor-pointer"
+                      >
+                        {sheet.title}
+                      </button>
+
+                      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#4B5563] tabular-nums">
+                        <span>
+                          Cartes maîtrisées :{' '}
+                          <strong className="text-[#111827]">
+                            {mastered}/{totalCards} ({masteryPct} %)
+                          </strong>
+                        </span>
+                        {due > 0 && (
+                          <span className="text-[#B45309] font-medium">
+                            {due} à revoir aujourd’hui
+                          </span>
+                        )}
+                        {lastQuiz && (
+                          <span>
+                            Dernier quiz :{' '}
+                            <strong className="text-[#111827]">
+                              {lastQuiz.score}/{lastQuiz.total}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Subtle progress hairline */}
+                      <div className="mt-2.5 max-w-xs h-1.5 bg-[#E5E7EB] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#047857] transition-all duration-300"
+                          style={{ width: `${masteryPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenSheet(sheet.id, 'fiche')}
+                        className="px-3.5 py-2 text-xs font-medium text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Fiche
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSheet(sheet.id, 'flashcards')}
+                        className="px-3.5 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Flashcards{due > 0 ? ` (${due})` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSheet(sheet.id, 'quiz')}
+                        className="px-3.5 py-2 text-xs font-medium text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Quiz
+                      </button>
+
+                      {pendingDeleteId !== sheet.id ? (
+                        <button
+                          type="button"
+                          aria-label={`Supprimer ${sheet.title}`}
+                          onClick={() => setPendingDeleteId(sheet.id)}
+                          className="p-2 text-[#9CA3AF] hover:text-[#B91C1C] transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1.5 pl-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteSheet(sheet.id);
+                              setPendingDeleteId(null);
+                            }}
+                            className="px-2.5 py-1.5 text-xs font-medium text-white bg-[#B91C1C] rounded-md cursor-pointer"
+                          >
+                            Supprimer
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteId(null)}
+                            className="px-2 py-1.5 text-xs text-[#4B5563] hover:text-[#111827] cursor-pointer"
+                          >
+                            Non
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
