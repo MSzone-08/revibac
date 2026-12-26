@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, BookOpen } from 'lucide-react';
 import { SUBJECTS, type AppView, type Subject } from '../types';
 
@@ -50,6 +50,12 @@ export function LandingView({
 }: LandingViewProps) {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [cardsImgFailed, setCardsImgFailed] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/events/visit', { method: 'POST' }).catch(() => {
+      // Ignore quietly if offline
+    });
+  }, []);
 
   return (
     <div className="animate-fade-in">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, ArrowRight, FileText, Loader2, RotateCcw } from 'lucide-react';
+import { AlertCircle, ArrowRight, Clock, FileText, Loader2, RotateCcw } from 'lucide-react';
 import { COURSE_SAMPLES } from '../data/samples';
 import { createInitialFlashcard } from '../lib/sm2';
 import {
@@ -41,6 +41,7 @@ export function GeneratorView({
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [isLimitReached, setIsLimitReached] = useState(false);
 
   useEffect(() => {
     if (initialSubject) {
@@ -79,6 +80,7 @@ export function GeneratorView({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
+    setIsLimitReached(false);
 
     if (trimmedLength < 80) {
       setError(
@@ -102,10 +104,18 @@ export function GeneratorView({
 
       const data = await response.json().catch(() => null);
       if (!response.ok || !data) {
-        setError(
-          data?.error ??
-            'La génération n’a pas pu aboutir. Réessaie dans quelques instants.',
-        );
+        if (response.status === 429 && data?.code === 'DAILY_LIMIT_REACHED') {
+          setIsLimitReached(true);
+          setError(
+            data.error ??
+              'Tu as atteint ta limite gratuite du jour (5 générations). Reviens demain, ou passe en illimité bientôt.',
+          );
+        } else {
+          setError(
+            data?.error ??
+              'La génération n’a pas pu aboutir. Réessaie dans quelques instants.',
+          );
+        }
         return;
       }
 
@@ -307,13 +317,21 @@ export function GeneratorView({
           </p>
         </div>
 
-        {/* Error banner */}
+        {/* Error / Daily limit banner */}
         {error && (
           <div
-            role="alert"
-            className="flex items-start gap-3 p-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B]"
+            role={isLimitReached ? 'status' : 'alert'}
+            className={
+              isLimitReached
+                ? 'flex items-start gap-3 p-4 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]'
+                : 'flex items-start gap-3 p-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B]'
+            }
           >
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+            {isLimitReached ? (
+              <Clock className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+            )}
             <div className="text-sm leading-relaxed">{error}</div>
           </div>
         )}

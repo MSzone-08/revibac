@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -242,8 +243,188 @@ async function callGeminiWithRetry(ai: GoogleGenAI, params: Record<string, unkno
   throw lastError;
 }
 
+const ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const parsedDailyLimit = Number(process.env.DAILY_GENERATION_LIMIT);
+const DAILY_GENERATION_LIMIT =
+  Number.isFinite(parsedDailyLimit) && parsedDailyLimit > 0
+    ? Math.floor(parsedDailyLimit)
+    : 5;
+const DAILY_FEEDBACK_LIMIT = 3;
+
+const GENERATION_ROUTE_PATHS = [
+  '/api/generate',
+  '/api/analyze-course',
+  '/api/generate-quiz',
+  '/api/explain',
+  '/api/tutor-chat',
+];
+
+const generationHitsByIp = new Map<string, number[]>();
+const feedbackHitsByIp = new Map<string, number[]>();
+
+const usageStats = {
+  startedAt: new Date().toISOString(),
+  landingVisits: 0,
+  successfulGenerations: 0,
+};
+
+function pruneTimestampMap(map: Map<string, number[]>, now: number): void {
+  const cutoff = now - ROLLING_WINDOW_MS;
+  for (const [ip, timestamps] of map.entries()) {
+    const fresh = timestamps.filter((ts) => ts > cutoff);
+    if (fresh.length === 0) {
+      map.delete(ip);
+    } else if (fresh.length !== timestamps.length) {
+      map.set(ip, fresh);
+    }
+  }
+}
+
+function getRecentHits(map: Map<string, number[]>, ip: string, now: number): number[] {
+  const cutoff = now - ROLLING_WINDOW_MS;
+  const existing = map.get(ip);
+  if (!existing) return [];
+  const fresh = existing.filter((ts) => ts > cutoff);
+  if (fresh.length === 0) {
+    map.delete(ip);
+  } else if (fresh.length !== existing.length) {
+    map.set(ip, fresh);
+  }
+  return fresh;
+}
+
+function recordHit(map: Map<string, number[]>, ip: string, now: number): void {
+  const fresh = getRecentHits(map, ip, now);
+  fresh.push(now);
+  map.set(ip, fresh);
+}
+
+function getClientIp(req: express.Request): string {
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function hasValidStatsToken(req: express.Request): boolean {
+  const expected = (process.env.STATS_TOKEN || '').trim();
+  if (!expected) return false;
+
+  const headerToken = req.get('x-stats-token')?.trim() || '';
+  const authHeader = req.get('authorization')?.trim() || '';
+  const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  const provided = headerToken || bearerToken;
+  if (!provided) return false;
+
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+// Periodically clear expired rolling-window entries so memory stays bounded.
+const cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  pruneTimestampMap(generationHitsByIp, now);
+  pruneTimestampMap(feedbackHitsByIp, now);
+}, 30 * 60 * 1000);
+cleanupTimer.unref();
+
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '256kb' }));
+
+// Shared rolling 24h per-IP limit for all Gemini generation routes (counts successes only).
+app.use(GENERATION_ROUTE_PATHS, (req, res, next) => {
+  if (req.method !== 'POST') {
+    next();
+    return;
+  }
+  const now = Date.now();
+  const ip = getClientIp(req);
+  const recent = getRecentHits(generationHitsByIp, ip, now);
+  if (recent.length >= DAILY_GENERATION_LIMIT) {
+    const unit = DAILY_GENERATION_LIMIT > 1 ? 'générations' : 'génération';
+    res.status(429).json({
+      code: 'DAILY_LIMIT_REACHED',
+      limit: DAILY_GENERATION_LIMIT,
+      error: `Tu as atteint ta limite gratuite du jour (${DAILY_GENERATION_LIMIT} ${unit}). Reviens demain, ou passe en illimité bientôt.`,
+    });
+    return;
+  }
+
+  let counted = false;
+  res.on('finish', () => {
+    if (counted) return;
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      counted = true;
+      recordHit(generationHitsByIp, ip, Date.now());
+      usageStats.successfulGenerations += 1;
+    }
+  });
+  next();
+});
+
+// Privacy-friendly in-memory counter for home page visits (no cookies, no personal data).
+app.post('/api/events/visit', (_req, res) => {
+  usageStats.landingVisits += 1;
+  res.status(204).end();
+});
+
+// Token-protected usage statistics endpoint (no public page).
+app.get('/api/stats', (req, res) => {
+  if (!hasValidStatsToken(req)) {
+    res.status(401).json({ error: 'Accès non autorisé.' });
+    return;
+  }
+  res.json({
+    startedAt: usageStats.startedAt,
+    landingVisits: usageStats.landingVisits,
+    successfulGenerations: usageStats.successfulGenerations,
+    dailyGenerationLimit: DAILY_GENERATION_LIMIT,
+  });
+});
+
+// Lightweight student feedback endpoint logged to server console only (3/day/IP).
+app.post('/api/feedback', (req, res) => {
+  const now = Date.now();
+  const ip = getClientIp(req);
+  const recent = getRecentHits(feedbackHitsByIp, ip, now);
+  if (recent.length >= DAILY_FEEDBACK_LIMIT) {
+    res.status(429).json({
+      error:
+        'Tu as déjà envoyé 3 avis aujourd’hui. Merci pour ton aide, reviens demain si tu veux en ajouter un.',
+    });
+    return;
+  }
+
+  const body = req.body ?? {};
+  const rating = Number(body.rating);
+  const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
+
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    res.status(400).json({ error: 'Choisis une note entre 1 et 5.' });
+    return;
+  }
+
+  if (rawMessage.length > 1000) {
+    res.status(400).json({
+      error: 'Ton message est un peu long (1 000 caractères maximum).',
+    });
+    return;
+  }
+
+  recordHit(feedbackHitsByIp, ip, now);
+  console.log(
+    JSON.stringify({
+      event: 'feedback',
+      date: new Date(now).toISOString(),
+      rating,
+      message: rawMessage,
+    }),
+  );
+
+  res.status(201).json({ ok: true });
+});
 
 app.post('/api/generate', async (req, res) => {
   try {
