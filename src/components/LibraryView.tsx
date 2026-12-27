@@ -1,20 +1,46 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { formatShortDateFR, isCardDue } from '../lib/sm2';
-import { SUBJECTS, type StudySheet, type StudyTab, type Subject } from '../types';
+import {
+  SUBJECTS,
+  type PendingGenerationJob,
+  type StudySheet,
+  type StudyTab,
+  type Subject,
+} from '../types';
 
 interface LibraryViewProps {
   sheets: StudySheet[];
+  pendingJobs: PendingGenerationJob[];
+  readySheetIds: string[];
   onOpenSheet: (sheetId: string, tab?: StudyTab) => void;
   onCreateNew: (subject?: Subject) => void;
   onDeleteSheet: (sheetId: string) => void;
+  onRetryJob: (jobId: string) => Promise<void>;
+  onDismissJob: (jobId: string) => void;
+  onDismissReadyNotice: (sheetId: string) => void;
 }
 
 export function LibraryView({
   sheets,
+  pendingJobs,
+  readySheetIds,
   onOpenSheet,
   onCreateNew,
   onDeleteSheet,
+  onRetryJob,
+  onDismissJob,
+  onDismissReadyNotice,
 }: LibraryViewProps) {
   const [selectedSubject, setSelectedSubject] = useState<Subject | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,6 +51,12 @@ export function LibraryView({
     for (const s of sheets) set.add(s.subject);
     return SUBJECTS.filter((sub) => set.has(sub));
   }, [sheets]);
+
+  const readySheets = useMemo(() => {
+    if (readySheetIds.length === 0) return [];
+    const readySet = new Set(readySheetIds);
+    return sheets.filter((s) => readySet.has(s.id));
+  }, [sheets, readySheetIds]);
 
   const filteredSheets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -40,6 +72,8 @@ export function LibraryView({
         );
       });
   }, [sheets, selectedSubject, searchQuery]);
+
+  const readyIdSet = useMemo(() => new Set(readySheetIds), [readySheetIds]);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 lg:py-14 animate-fade-in">
@@ -67,23 +101,161 @@ export function LibraryView({
         </button>
       </div>
 
-      {sheets.length === 0 ? (
-        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-10 text-center">
-          <h2 className="font-display text-xl font-semibold text-[#111827]">
-            Aucune fiche pour l’instant
-          </h2>
-          <p className="mt-2 text-sm sm:text-base text-[#4B5563] max-w-md mx-auto">
-            Colle ton premier cours pour générer automatiquement ta fiche structurée, tes flashcards et ton quiz.
-          </p>
-          <button
-            type="button"
-            onClick={() => onCreateNew()}
-            className="mt-6 inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
-          >
-            Créer ma première fiche
-            <ArrowRight className="w-4 h-4" />
-          </button>
+      {/* Ready notices for sheets finished in the background */}
+      {readySheets.length > 0 && (
+        <div className="mb-6 space-y-3">
+          {readySheets.map((sheet) => (
+            <div
+              key={`ready-${sheet.id}`}
+              role="status"
+              aria-live="polite"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46]"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 text-[#047857]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">Ta fiche est prête</p>
+                  <p className="text-sm text-[#065F46]/90 truncate">
+                    {sheet.title} · {sheet.subject} ({sheet.grade})
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenSheet(sheet.id, 'fiche')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#047857] hover:bg-[#065F46] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Ouvrir ma fiche
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Fermer ce message"
+                  onClick={() => onDismissReadyNotice(sheet.id)}
+                  className="p-1.5 text-[#047857] hover:text-[#065F46] transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
+      )}
+
+      {/* Active & failed background generation jobs */}
+      {pendingJobs.length > 0 && (
+        <div className="mb-6 space-y-3">
+          {pendingJobs.map((job) => {
+            const isFailed = job.status === 'error';
+
+            if (isFailed) {
+              return (
+                <div
+                  key={job.jobId}
+                  role="alert"
+                  className="p-4 sm:p-5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold truncate">{job.title}</p>
+                        <p className="text-xs text-[#991B1B]/80">
+                          {job.subject} · {job.grade}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Retirer cette tâche"
+                      onClick={() => onDismissJob(job.jobId)}
+                      className="p-1 text-[#991B1B]/70 hover:text-[#991B1B] cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-sm leading-relaxed">
+                    {job.error ||
+                      'Une erreur est survenue pendant la génération. Clique sur « Réessayer » sans resaisir ton cours.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {!job.isLimitReached && (
+                      <button
+                        type="button"
+                        onClick={() => void onRetryJob(job.jobId)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        Réessayer
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onDismissJob(job.jobId)}
+                      className="px-3.5 py-2 text-xs font-medium text-[#374151] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors cursor-pointer"
+                    >
+                      Retirer
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={job.jobId}
+                role="status"
+                aria-live="polite"
+                className="p-4 sm:p-5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Loader2 className="w-4 h-4 text-[#1D4ED8] animate-spin shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#1E3A8A] truncate">
+                        {job.title}
+                      </p>
+                      <p className="text-xs text-[#1D4ED8]/80">
+                        {job.subject} · {job.grade} · {job.stepLabel}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-semibold text-[#1D4ED8] tabular-nums shrink-0">
+                    {job.progress} %
+                  </span>
+                </div>
+                <div className="h-1.5 w-full bg-[#DBEAFE] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#1D4ED8] transition-all duration-500 ease-out"
+                    style={{ width: `${job.progress}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {sheets.length === 0 ? (
+        pendingJobs.length === 0 ? (
+          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-10 text-center">
+            <h2 className="font-display text-xl font-semibold text-[#111827]">
+              Aucune fiche pour l’instant
+            </h2>
+            <p className="mt-2 text-sm sm:text-base text-[#4B5563] max-w-md mx-auto">
+              Colle ton premier cours pour générer automatiquement ta fiche structurée, tes flashcards et ton quiz.
+            </p>
+            <button
+              type="button"
+              onClick={() => onCreateNew()}
+              className="mt-6 inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
+            >
+              Créer ma première fiche
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        ) : null
       ) : (
         <div className="space-y-6">
           {/* Search & subject filter controls */}
@@ -147,6 +319,7 @@ export function LibraryView({
                 const masteryPct =
                   totalCards > 0 ? Math.round((mastered / totalCards) * 100) : 0;
                 const lastQuiz = sheet.quizHistory[0];
+                const isNewlyReady = readyIdSet.has(sheet.id);
 
                 return (
                   <div
@@ -160,6 +333,15 @@ export function LibraryView({
                         <span>{sheet.grade}</span>
                         <span aria-hidden="true">·</span>
                         <span>Mise à jour le {formatShortDateFR(sheet.updatedAt)}</span>
+                        {isNewlyReady && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-medium text-[#047857] inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              Ta fiche est prête
+                            </span>
+                          </>
+                        )}
                       </div>
                       <button
                         type="button"

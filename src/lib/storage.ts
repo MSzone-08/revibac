@@ -1,7 +1,15 @@
-import type { PlanConfig, StudySheet } from '../types';
+import type {
+  CourseDraft,
+  PendingGenerationJob,
+  PlanConfig,
+  StudySheet,
+} from '../types';
 
 const SHEETS_KEY = 'revibac_sheets_v1';
 const PLAN_KEY = 'revibac_plan_config_v1';
+const DRAFT_KEY = 'tekkibac_draft_v1';
+const PENDING_JOBS_KEY = 'tekkibac_pending_jobs_v1';
+const READY_SHEET_IDS_KEY = 'tekkibac_ready_sheet_ids_v1';
 
 export function loadSheets(): StudySheet[] {
   try {
@@ -56,6 +64,97 @@ export function savePlanConfig(config: PlanConfig | null): void {
       return;
     }
     window.localStorage.setItem(PLAN_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore quota errors gracefully
+  }
+}
+
+export function loadDraft(): CourseDraft | null {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CourseDraft>;
+    if (
+      !parsed ||
+      typeof parsed.courseText !== 'string' ||
+      typeof parsed.subject !== 'string' ||
+      typeof parsed.grade !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      courseText: parsed.courseText,
+      subject: parsed.subject as CourseDraft['subject'],
+      grade: parsed.grade as CourseDraft['grade'],
+      customTitle: typeof parsed.customTitle === 'string' ? parsed.customTitle : '',
+      updatedAt:
+        typeof parsed.updatedAt === 'string'
+          ? parsed.updatedAt
+          : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveDraft(draft: CourseDraft): void {
+  try {
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Ignore quota errors gracefully
+  }
+}
+
+export function clearDraft(): void {
+  try {
+    window.localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Ignore quota errors gracefully
+  }
+}
+
+export function loadPendingJobs(): PendingGenerationJob[] {
+  try {
+    const raw = window.localStorage.getItem(PENDING_JOBS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is PendingGenerationJob =>
+        !!item &&
+        typeof item === 'object' &&
+        typeof item.jobId === 'string' &&
+        typeof item.courseText === 'string' &&
+        typeof item.status === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function savePendingJobs(jobs: PendingGenerationJob[]): void {
+  try {
+    window.localStorage.setItem(PENDING_JOBS_KEY, JSON.stringify(jobs));
+  } catch {
+    // Ignore quota errors gracefully
+  }
+}
+
+export function loadReadySheetIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(READY_SHEET_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export function saveReadySheetIds(ids: string[]): void {
+  try {
+    window.localStorage.setItem(READY_SHEET_IDS_KEY, JSON.stringify(ids));
   } catch {
     // Ignore quota errors gracefully
   }

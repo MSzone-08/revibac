@@ -7,6 +7,7 @@ import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { extractText } from 'unpdf';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,7 +25,7 @@ const ALLOWED_SUBJECTS = new Set([
 
 const ALLOWED_GRADES = new Set(['Seconde', 'Première', 'Terminale']);
 
-const STUDY_PACK_SCHEMA = {
+const FICHE_SCHEMA = {
   type: 'object',
   properties: {
     title: {
@@ -87,6 +88,13 @@ const STUDY_PACK_SCHEMA = {
         required: ['label', 'value', 'kind', 'sourceExcerpt'],
       },
     },
+  },
+  required: ['title', 'summary', 'sections', 'definitions', 'datesAndFormulas'],
+};
+
+const FLASHCARDS_SCHEMA = {
+  type: 'object',
+  properties: {
     flashcards: {
       type: 'array',
       description: '6 à 10 flashcards question/réponse fondées uniquement sur le texte.',
@@ -103,6 +111,13 @@ const STUDY_PACK_SCHEMA = {
         required: ['question', 'answer', 'sourceExcerpt'],
       },
     },
+  },
+  required: ['flashcards'],
+};
+
+const QUIZ_SCHEMA = {
+  type: 'object',
+  properties: {
     quiz: {
       type: 'array',
       description: '5 à 8 questions à choix multiples (4 options) basées exclusivement sur le cours.',
@@ -132,15 +147,7 @@ const STUDY_PACK_SCHEMA = {
       },
     },
   },
-  required: [
-    'title',
-    'summary',
-    'sections',
-    'definitions',
-    'datesAndFormulas',
-    'flashcards',
-    'quiz',
-  ],
+  required: ['quiz'],
 };
 
 function normalizeWhitespace(text: string): string {
@@ -255,7 +262,6 @@ const DAILY_FEEDBACK_LIMIT = 3;
 
 const GENERATION_ROUTE_PATHS = [
   '/api/generate',
-  '/api/extract-course',
   '/api/analyze-course',
   '/api/generate-quiz',
   '/api/explain',
@@ -264,6 +270,118 @@ const GENERATION_ROUTE_PATHS = [
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_COURSE_CHARS = 40000;
+const CONDENSE_THRESHOLD_CHARS = 12000;
+const MIN_LOCAL_PDF_NON_WS_CHARS = 60;
+const JOB_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_STORED_JOBS = 200;
+
+type JobStepStatus = 'pending' | 'running' | 'done' | 'error';
+
+interface ServerGenerationJob {
+  jobId: string;
+  status: 'queued' | 'running' | 'done' | 'error';
+  progress: number;
+  stepLabel: string;
+  steps: {
+    preparing: JobStepStatus;
+    fiche: JobStepStatus;
+    flashcards: JobStepStatus;
+    quiz: JobStepStatus;
+  };
+  result?: Record<string, unknown>;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const generationJobs = new Map<string, ServerGenerationJob>();
+
+function pruneJobs(now: number): void {
+  const cutoff = now - JOB_TTL_MS;
+  for (const [id, job] of generationJobs.entries()) {
+    if (job.status !== 'running' && job.status !== 'queued' && job.updatedAt < cutoff) {
+      generationJobs.delete(id);
+    }
+  }
+  if (generationJobs.size > MAX_STORED_JOBS) {
+    const removable = [...generationJobs.entries()]
+      .filter(([, job]) => job.status !== 'running' && job.status !== 'queued')
+      .sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+    while (generationJobs.size > MAX_STORED_JOBS && removable.length > 0) {
+      const [oldestId] = removable.shift()!;
+      generationJobs.delete(oldestId);
+    }
+  }
+}
+
+function getDailyLimitMessage(): string {
+  const unit = DAILY_GENERATION_LIMIT > 1 ? 'générations' : 'génération';
+  return `Tu as atteint ta limite gratuite du jour (${DAILY_GENERATION_LIMIT} ${unit}). Reviens demain, ou passe en illimité bientôt.`;
+}
+
+function getFriendlyGeminiErrorMessage(err: unknown, fallback: string): string {
+  const message = err instanceof Error ? err.message : 'Erreur inconnue';
+  const status =
+    (err as { status?: number; code?: number; response?: { status?: number } })?.status ??
+    (err as { status?: number; code?: number; response?: { status?: number } })?.code ??
+    (err as { response?: { status?: number } })?.response?.status;
+
+  if (status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(message)) {
+    return 'La clé API Gemini est invalide ou inaccessible. Vérifie-la dans Settings > Secrets.';
+  }
+  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(message)) {
+    return 'Le service est temporairement saturé. Patiente quelques secondes puis clique sur « Réessayer ».';
+  }
+  return fallback;
+}
+
+function parseJsonResponse(interaction: unknown): Record<string, unknown> | null {
+  const text = (interaction as { output_text?: string })?.output_text?.trim();
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function computeJobStepLabel(steps: ServerGenerationJob['steps']): string {
+  if (steps.preparing === 'running') return 'Lecture et synthèse du cours…';
+  if (steps.fiche === 'running') return 'Création de ta fiche…';
+  if (steps.flashcards === 'running') return 'Flashcards…';
+  if (steps.quiz === 'running') return 'Quiz…';
+  return 'Finalisation…';
+}
+
+function computeJobProgress(steps: ServerGenerationJob['steps']): number {
+  let score = 0;
+  if (steps.preparing === 'done') score += 15;
+  else if (steps.preparing === 'running') score += 8;
+  if (steps.fiche === 'done') score += 30;
+  else if (steps.fiche === 'running') score += 10;
+  if (steps.flashcards === 'done') score += 25;
+  else if (steps.flashcards === 'running') score += 8;
+  if (steps.quiz === 'done') score += 30;
+  else if (steps.quiz === 'running') score += 10;
+  return Math.min(99, score);
+}
+
+function refreshJobProgress(job: ServerGenerationJob): void {
+  job.progress = computeJobProgress(job.steps);
+  job.stepLabel = computeJobStepLabel(job.steps);
+  job.updatedAt = Date.now();
+}
+
+function isReadableLocalPdfText(text: string): boolean {
+  const compact = text.replace(/\s+/g, '');
+  if (compact.length < MIN_LOCAL_PDF_NON_WS_CHARS) {
+    return false;
+  }
+  // Reject PDFs whose embedded font map yields mostly replacement/control glyphs
+  const weirdChars = (compact.match(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/g) || []).length;
+  return weirdChars / compact.length < 0.08;
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -373,6 +491,7 @@ const cleanupTimer = setInterval(() => {
   const now = Date.now();
   pruneTimestampMap(generationHitsByIp, now);
   pruneTimestampMap(feedbackHitsByIp, now);
+  pruneJobs(now);
 }, 30 * 60 * 1000);
 cleanupTimer.unref();
 
@@ -380,7 +499,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '256kb' }));
 
-// Shared rolling 24h per-IP limit for all Gemini generation routes (counts successes only).
+// Shared rolling 24h per-IP limit for all Gemini generation routes (counted at launch when accepted).
 app.use(GENERATION_ROUTE_PATHS, (req, res, next) => {
   if (req.method !== 'POST') {
     next();
@@ -390,11 +509,10 @@ app.use(GENERATION_ROUTE_PATHS, (req, res, next) => {
   const ip = getClientIp(req);
   const recent = getRecentHits(generationHitsByIp, ip, now);
   if (recent.length >= DAILY_GENERATION_LIMIT) {
-    const unit = DAILY_GENERATION_LIMIT > 1 ? 'générations' : 'génération';
     res.status(429).json({
       code: 'DAILY_LIMIT_REACHED',
       limit: DAILY_GENERATION_LIMIT,
-      error: `Tu as atteint ta limite gratuite du jour (${DAILY_GENERATION_LIMIT} ${unit}). Reviens demain, ou passe en illimité bientôt.`,
+      error: getDailyLimitMessage(),
     });
     return;
   }
@@ -511,13 +629,49 @@ app.post('/api/extract-course', (req, res) => {
 
     try {
       let extractedText = '';
+      let source: 'txt' | 'docx' | 'pdf-text' | 'gemini-ocr' = 'txt';
 
       if (detected.kind === 'txt') {
         extractedText = file.buffer.toString('utf8');
+        source = 'txt';
       } else if (detected.kind === 'docx') {
         const result = await mammoth.extractRawText({ buffer: file.buffer });
         extractedText = result.value || '';
-      } else {
+        source = 'docx';
+      } else if (detected.kind === 'pdf') {
+        // First try fast local text extraction without calling Gemini
+        try {
+          const pdfResult = await extractText(new Uint8Array(file.buffer), {
+            mergePages: true,
+          });
+          const rawPdfText = Array.isArray(pdfResult.text)
+            ? pdfResult.text.join('\n\n')
+            : String(pdfResult.text || '');
+          if (isReadableLocalPdfText(rawPdfText)) {
+            extractedText = rawPdfText;
+            source = 'pdf-text';
+          }
+        } catch (pdfErr) {
+          console.warn(
+            '[api/extract-course] local PDF extraction failed, falling back to Gemini:',
+            pdfErr instanceof Error ? pdfErr.message : String(pdfErr),
+          );
+        }
+      }
+
+      // Fall back to Gemini OCR only for images or scanned PDFs without selectable text
+      if ((detected.kind === 'image' || (detected.kind === 'pdf' && source !== 'pdf-text'))) {
+        const ip = getClientIp(req);
+        const recent = getRecentHits(generationHitsByIp, ip, Date.now());
+        if (recent.length >= DAILY_GENERATION_LIMIT) {
+          res.status(429).json({
+            code: 'DAILY_LIMIT_REACHED',
+            limit: DAILY_GENERATION_LIMIT,
+            error: getDailyLimitMessage(),
+          });
+          return;
+        }
+
         const ai = getGeminiClient();
         if (!ai) {
           res.status(503).json({
@@ -565,6 +719,9 @@ app.post('/api/extract-course', (req, res) => {
         });
 
         extractedText = (interaction as { output_text?: string }).output_text || '';
+        source = 'gemini-ocr';
+        recordHit(generationHitsByIp, ip, Date.now());
+        usageStats.successfulGenerations += 1;
       }
 
       const cleaned = extractedText.replace(/\r\n/g, '\n').trim();
@@ -583,6 +740,7 @@ app.post('/api/extract-course', (req, res) => {
         text: finalText,
         fileName: path.basename(file.originalname || 'cours'),
         truncated,
+        source,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Erreur inconnue';
@@ -614,120 +772,190 @@ app.post('/api/extract-course', (req, res) => {
   });
 });
 
-app.post('/api/generate', async (req, res) => {
+async function runGenerationJob(
+  job: ServerGenerationJob,
+  ai: GoogleGenAI,
+  payload: {
+    rawCourseText: string;
+    subject: string;
+    grade: string;
+    customTitle: string;
+  },
+): Promise<void> {
+  const { rawCourseText, subject, grade, customTitle } = payload;
+
   try {
-    const body = req.body ?? {};
-    const rawCourseText = typeof body.courseText === 'string' ? body.courseText.trim() : '';
-    const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
-    const grade = typeof body.grade === 'string' ? body.grade.trim() : '';
-    const customTitle = typeof body.customTitle === 'string' ? body.customTitle.trim() : '';
+    job.status = 'running';
+    job.steps.preparing = 'running';
+    refreshJobProgress(job);
 
-    if (rawCourseText.length < 80) {
-      res.status(400).json({
-        error: 'Colle un texte de cours un peu plus complet (au moins 80 caractères) pour générer une fiche utile.',
+    let workingText = rawCourseText;
+
+    // For very long courses, run a quick faithful condensation before the 3 parallel calls
+    if (rawCourseText.length > CONDENSE_THRESHOLD_CHARS) {
+      const condensePrompt = [
+        'Condense ce très long cours en gardant TOUTES les informations essentielles pour réviser.',
+        'Conserve fidèlement : tous les titres, définitions, dates, chiffres, formules, lois, auteurs et phrases clés exactes.',
+        'N’ajoute aucune information extérieure. Supprime uniquement les redondances et exemples longs secondaires.',
+        'Garde des phrases exactes copiées du texte quand elles portent une définition, une date ou une règle clé.',
+        'Objectif : un texte structuré d’environ 6 000 à 9 000 caractères.',
+        '',
+        'COURS COMPLET :',
+        rawCourseText,
+      ].join('\n');
+
+      const condensed = await callGeminiWithRetry(ai, {
+        model: 'gemini-helium',
+        input: condensePrompt,
+        store: false,
+        generation_config: {
+          thinking_level: 'low',
+        },
       });
-      return;
+      const condensedText = (condensed as { output_text?: string }).output_text?.trim() || '';
+      if (condensedText.length >= 400) {
+        workingText = condensedText;
+      }
     }
 
-    if (rawCourseText.length > 40000) {
-      res.status(400).json({
-        error: 'Ton texte dépasse 40 000 caractères. Découpe ton chapitre en deux fiches pour de meilleurs résultats.',
-      });
-      return;
-    }
+    job.steps.preparing = 'done';
+    job.steps.fiche = 'running';
+    job.steps.flashcards = 'running';
+    job.steps.quiz = 'running';
+    refreshJobProgress(job);
 
-    if (!ALLOWED_SUBJECTS.has(subject)) {
-      res.status(400).json({ error: 'Choisis une matière valide dans la liste.' });
-      return;
-    }
-
-    if (!ALLOWED_GRADES.has(grade)) {
-      res.status(400).json({ error: 'Choisis une classe valide (Seconde, Première ou Terminale).' });
-      return;
-    }
-
-    const ai = getGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        error: 'Le service de génération n’est pas encore configuré. Vérifie la clé Gemini dans Settings > Secrets.',
-      });
-      return;
-    }
-
-    const systemInstruction = [
+    const baseRules = [
       'Tu es un professeur de lycée bienveillant et rigoureux qui crée des supports de révision pour TekkiBac.',
-      'RÈGLE ABSOLUE : tu dois utiliser UNIQUEMENT les informations présentes dans le texte du cours fourni par l’élève.',
+      'RÈGLE ABSOLUE : utilise UNIQUEMENT les informations présentes dans le texte du cours fourni.',
       'Ne complète JAMAIS avec tes connaissances extérieures : n’invente aucune date, aucun auteur, aucune formule, aucun chiffre, aucune définition absente du texte.',
-      'Si le texte ne contient pas de dates ou de formules, renvoie un tableau vide pour datesAndFormulas.',
-      'Si le texte ne contient pas de définitions explicites, renvoie un tableau vide ou uniquement les notions réellement expliquées dans le texte.',
-      'Pour CHAQUE élément contenant un champ sourceExcerpt (définitions, repères/formules, flashcards, questions de quiz), copie mot pour mot un court extrait exact du cours (entre 6 et 35 mots) qui prouve la réponse, sans le paraphraser et sans guillemets superflus.',
-      'Pour le quiz : chaque question comporte exactement 4 propositions plausibles (options). Les fausses propositions ne doivent pas contredire un fait extérieur ; elles doivent tester la compréhension du cours fourni. Une seule réponse est correcte (correctIndex entre 0 et 3).',
-      'Utilise un français naturel, irréprochable, sans fautes d’orthographe, avec un ton clair, motivant et adapté à un lycéen (tutoiement dans le résumé et les explications).',
-      'Adapte le nombre de flashcards (entre 6 et 10) et de questions de quiz (entre 5 et 8) à la richesse réelle du texte : ne répète pas inutilement et n’invente pas de détails si le cours est court.',
+      'Pour CHAQUE élément contenant un champ sourceExcerpt, copie mot pour mot un court extrait exact du cours (entre 6 et 35 mots) qui prouve la réponse, sans le paraphraser.',
+      'Utilise un français naturel, irréprochable, sans fautes d’orthographe, avec un tutoiement clair et motivant.',
     ].join('\n');
 
-    const userPrompt = [
+    const contextHeader = [
       `Matière : ${subject}`,
       `Classe : ${grade}`,
       customTitle ? `Titre souhaité : ${customTitle}` : 'Titre : propose un titre court et clair d’après le cours.',
       '',
       'TEXTE DU COURS (source unique et exclusive) :',
       '---',
-      rawCourseText,
+      workingText,
       '---',
-      '',
-      'Génère maintenant la fiche de révision structurée, les définitions, les dates/formules, les flashcards et le quiz au format JSON strictement conforme au schéma.',
     ].join('\n');
 
-    const interaction = await callGeminiWithRetry(ai, {
+    const fichePromise = callGeminiWithRetry(ai, {
       model: 'gemini-helium',
-      input: userPrompt,
-      system_instruction: systemInstruction,
+      input: `${contextHeader}\n\nGénère la fiche de révision structurée (titre, résumé, 3 à 5 parties, définitions, dates/formules). Si le texte ne contient pas de dates/formules ou définitions explicites, renvoie un tableau vide.`,
+      system_instruction: baseRules,
       store: false,
-      generation_config: {
-        thinking_level: 'low',
-      },
+      generation_config: { thinking_level: 'low' },
       response_format: {
         type: 'text',
         mime_type: 'application/json',
-        schema: STUDY_PACK_SCHEMA,
+        schema: FICHE_SCHEMA,
       },
-    });
-
-    const jsonText = (interaction as { output_text?: string }).output_text?.trim();
-    if (!jsonText) {
-      res.status(502).json({
-        error: 'La génération a renvoyé une réponse vide. Réessaie dans quelques instants.',
+    })
+      .then((res) => {
+        const parsed = parseJsonResponse(res);
+        if (!parsed) throw new Error('EMPTY_FICHE');
+        job.steps.fiche = 'done';
+        refreshJobProgress(job);
+        return parsed;
+      })
+      .catch((err) => {
+        job.steps.fiche = 'error';
+        refreshJobProgress(job);
+        throw err;
       });
-      return;
+
+    const flashcardsPromise = callGeminiWithRetry(ai, {
+      model: 'gemini-helium',
+      input: `${contextHeader}\n\nGénère entre 6 et 10 flashcards question/réponse fondées uniquement sur ce cours, chacune avec son extrait exact (sourceExcerpt).`,
+      system_instruction: baseRules,
+      store: false,
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: FLASHCARDS_SCHEMA,
+      },
+    })
+      .then((res) => {
+        const parsed = parseJsonResponse(res);
+        if (!parsed) throw new Error('EMPTY_FLASHCARDS');
+        job.steps.flashcards = 'done';
+        refreshJobProgress(job);
+        return parsed;
+      })
+      .catch((err) => {
+        job.steps.flashcards = 'error';
+        refreshJobProgress(job);
+        throw err;
+      });
+
+    const quizPromise = callGeminiWithRetry(ai, {
+      model: 'gemini-helium',
+      input: `${contextHeader}\n\nGénère entre 5 et 8 questions QCM (exactement 4 options plausibles, une seule correcte, correctIndex de 0 à 3, explication courte et sourceExcerpt exact) basées uniquement sur ce cours.`,
+      system_instruction: baseRules,
+      store: false,
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: QUIZ_SCHEMA,
+      },
+    })
+      .then((res) => {
+        const parsed = parseJsonResponse(res);
+        if (!parsed) throw new Error('EMPTY_QUIZ');
+        job.steps.quiz = 'done';
+        refreshJobProgress(job);
+        return parsed;
+      })
+      .catch((err) => {
+        job.steps.quiz = 'error';
+        refreshJobProgress(job);
+        throw err;
+      });
+
+    const [ficheOutcome, flashcardsOutcome, quizOutcome] = await Promise.allSettled([
+      fichePromise,
+      flashcardsPromise,
+      quizPromise,
+    ]);
+
+    const firstFailure = [ficheOutcome, flashcardsOutcome, quizOutcome].find(
+      (o): o is PromiseRejectedResult => o.status === 'rejected',
+    );
+    if (firstFailure) {
+      throw firstFailure.reason;
     }
 
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(jsonText) as Record<string, unknown>;
-    } catch {
-      res.status(502).json({
-        error: 'Impossible de lire le résultat structuré. Relance la génération.',
-      });
-      return;
-    }
+    const ficheData = (ficheOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
+    const flashcardsData = (flashcardsOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
+    const quizData = (quizOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
 
-    const rawSections = Array.isArray(parsed.sections) ? parsed.sections : [];
+    const rawSections = Array.isArray(ficheData.sections) ? ficheData.sections : [];
     const sections = rawSections
       .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
       .map((s) => ({
         heading: typeof s.heading === 'string' ? s.heading.trim() : 'Point clé',
         keyPoints: Array.isArray(s.keyPoints)
-          ? s.keyPoints.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).map((p) => p.trim())
+          ? s.keyPoints
+              .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+              .map((p) => p.trim())
           : [],
       }))
       .filter((s) => s.keyPoints.length > 0);
 
-    const rawDefinitions = Array.isArray(parsed.definitions) ? parsed.definitions : [];
+    const rawDefinitions = Array.isArray(ficheData.definitions) ? ficheData.definitions : [];
     const definitions = rawDefinitions
       .filter((d): d is Record<string, unknown> => !!d && typeof d === 'object')
       .map((d) => {
-        const excerpt = findVerifiedExcerpt(typeof d.sourceExcerpt === 'string' ? d.sourceExcerpt : '', rawCourseText);
+        const excerpt = findVerifiedExcerpt(
+          typeof d.sourceExcerpt === 'string' ? d.sourceExcerpt : '',
+          rawCourseText,
+        );
         return {
           term: typeof d.term === 'string' ? d.term.trim() : '',
           definition: typeof d.definition === 'string' ? d.definition.trim() : '',
@@ -737,7 +965,7 @@ app.post('/api/generate', async (req, res) => {
       })
       .filter((d) => d.term && d.definition);
 
-    const rawDates = Array.isArray(parsed.datesAndFormulas) ? parsed.datesAndFormulas : [];
+    const rawDates = Array.isArray(ficheData.datesAndFormulas) ? ficheData.datesAndFormulas : [];
     const datesAndFormulas = rawDates
       .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
       .map((item) => {
@@ -757,11 +985,14 @@ app.post('/api/generate', async (req, res) => {
       })
       .filter((item) => item.label && item.value);
 
-    const rawFlashcards = Array.isArray(parsed.flashcards) ? parsed.flashcards : [];
+    const rawFlashcards = Array.isArray(flashcardsData.flashcards) ? flashcardsData.flashcards : [];
     const flashcards = rawFlashcards
       .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
       .map((c) => {
-        const excerpt = findVerifiedExcerpt(typeof c.sourceExcerpt === 'string' ? c.sourceExcerpt : '', rawCourseText);
+        const excerpt = findVerifiedExcerpt(
+          typeof c.sourceExcerpt === 'string' ? c.sourceExcerpt : '',
+          rawCourseText,
+        );
         return {
           question: typeof c.question === 'string' ? c.question.trim() : '',
           answer: typeof c.answer === 'string' ? c.answer.trim() : '',
@@ -771,16 +1002,22 @@ app.post('/api/generate', async (req, res) => {
       })
       .filter((c) => c.question && c.answer);
 
-    const rawQuiz = Array.isArray(parsed.quiz) ? parsed.quiz : [];
+    const rawQuiz = Array.isArray(quizData.quiz) ? quizData.quiz : [];
     const quiz = rawQuiz
       .filter((q): q is Record<string, unknown> => !!q && typeof q === 'object')
       .map((q) => {
         const options = Array.isArray(q.options)
-          ? q.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0).map((o) => o.trim()).slice(0, 4)
+          ? q.options
+              .filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
+              .map((o) => o.trim())
+              .slice(0, 4)
           : [];
         const rawIdx = typeof q.correctIndex === 'number' ? Math.round(q.correctIndex) : 0;
         const correctIndex = Math.max(0, Math.min(options.length - 1, rawIdx));
-        const excerpt = findVerifiedExcerpt(typeof q.sourceExcerpt === 'string' ? q.sourceExcerpt : '', rawCourseText);
+        const excerpt = findVerifiedExcerpt(
+          typeof q.sourceExcerpt === 'string' ? q.sourceExcerpt : '',
+          rawCourseText,
+        );
         return {
           question: typeof q.question === 'string' ? q.question.trim() : '',
           options,
@@ -793,16 +1030,21 @@ app.post('/api/generate', async (req, res) => {
       .filter((q) => q.question && q.options.length === 4);
 
     if (flashcards.length === 0 || quiz.length === 0) {
-      res.status(502).json({
-        error: 'Le cours fourni était trop court pour créer des flashcards et un quiz complets. Ajoute quelques phrases et réessaie.',
-      });
+      job.status = 'error';
+      job.error =
+        'Le cours fourni était trop court pour créer des flashcards et un quiz complets. Ajoute quelques phrases puis clique sur « Réessayer ».';
+      job.stepLabel = 'Erreur de génération';
+      job.updatedAt = Date.now();
       return;
     }
 
-    const title = customTitle || (typeof parsed.title === 'string' && parsed.title.trim()) || `Fiche de ${subject}`;
-    const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : '';
+    const title =
+      customTitle ||
+      (typeof ficheData.title === 'string' && ficheData.title.trim()) ||
+      `Fiche de ${subject}`;
+    const summary = typeof ficheData.summary === 'string' ? ficheData.summary.trim() : '';
 
-    res.json({
+    job.result = {
       title,
       summary,
       sections,
@@ -810,33 +1052,120 @@ app.post('/api/generate', async (req, res) => {
       datesAndFormulas,
       flashcards,
       quiz,
-    });
+    };
+    job.status = 'done';
+    job.progress = 100;
+    job.stepLabel = 'Ta fiche est prête';
+    job.updatedAt = Date.now();
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Erreur inconnue';
-    const status =
-      (err as { status?: number; code?: number; response?: { status?: number } })?.status ??
-      (err as { status?: number; code?: number; response?: { status?: number } })?.code ??
-      (err as { response?: { status?: number } })?.response?.status;
-
-    console.error('[api/generate] error:', status, message);
-
-    if (status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(message)) {
-      res.status(403).json({
-        error: 'La clé API Gemini est invalide ou inaccessible. Vérifie-la dans Settings > Secrets.',
-      });
-      return;
-    }
-    if (status === 429 || /RESOURCE_EXHAUSTED/i.test(message)) {
-      res.status(429).json({
-        error: 'Limite de requêtes atteinte pour le moment. Patiente quelques secondes puis réessaie.',
-      });
-      return;
-    }
-
-    res.status(500).json({
-      error: 'Une erreur est survenue pendant la génération de ta fiche. Réessaie dans quelques secondes.',
-    });
+    console.error('[api/generate job] error:', job.jobId, err instanceof Error ? err.message : String(err));
+    job.status = 'error';
+    job.error = getFriendlyGeminiErrorMessage(
+      err,
+      'Une erreur est survenue pendant la génération de ta fiche. Clique sur « Réessayer » sans resaisir ton cours.',
+    );
+    job.stepLabel = 'Erreur de génération';
+    job.updatedAt = Date.now();
   }
+}
+
+app.post('/api/generate', (req, res) => {
+  const body = req.body ?? {};
+  const rawCourseText = typeof body.courseText === 'string' ? body.courseText.trim() : '';
+  const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+  const grade = typeof body.grade === 'string' ? body.grade.trim() : '';
+  const customTitle = typeof body.customTitle === 'string' ? body.customTitle.trim() : '';
+
+  if (rawCourseText.length < 80) {
+    res.status(400).json({
+      error: 'Colle un texte de cours un peu plus complet (au moins 80 caractères) pour générer une fiche utile.',
+    });
+    return;
+  }
+
+  if (rawCourseText.length > MAX_COURSE_CHARS) {
+    res.status(400).json({
+      error: 'Ton texte dépasse 40 000 caractères. Découpe ton chapitre en deux fiches pour de meilleurs résultats.',
+    });
+    return;
+  }
+
+  if (!ALLOWED_SUBJECTS.has(subject)) {
+    res.status(400).json({ error: 'Choisis une matière valide dans la liste.' });
+    return;
+  }
+
+  if (!ALLOWED_GRADES.has(grade)) {
+    res.status(400).json({ error: 'Choisis une classe valide (Seconde, Première ou Terminale).' });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'Le service de génération n’est pas encore configuré. Vérifie la clé Gemini dans Settings > Secrets.',
+    });
+    return;
+  }
+
+  const now = Date.now();
+  pruneJobs(now);
+  const jobId = crypto.randomUUID();
+  const job: ServerGenerationJob = {
+    jobId,
+    status: 'queued',
+    progress: 5,
+    stepLabel:
+      rawCourseText.length > CONDENSE_THRESHOLD_CHARS
+        ? 'Lecture et synthèse du cours…'
+        : 'Création de ta fiche…',
+    steps: {
+      preparing: 'pending',
+      fiche: 'pending',
+      flashcards: 'pending',
+      quiz: 'pending',
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+  generationJobs.set(jobId, job);
+
+  // Launch asynchronously so the student can close or leave the page immediately.
+  // Quota is counted when this 202 Accepted response finishes.
+  void runGenerationJob(job, ai, { rawCourseText, subject, grade, customTitle });
+
+  res.status(202).json({
+    jobId: job.jobId,
+    status: job.status,
+    progress: job.progress,
+    stepLabel: job.stepLabel,
+    steps: job.steps,
+  });
+});
+
+// Polling endpoint for background generation jobs (excluded from daily quota).
+app.get('/api/jobs/:jobId', (req, res) => {
+  const jobId = (req.params.jobId || '').trim();
+  const job = generationJobs.get(jobId);
+  if (!job) {
+    res.status(404).json({
+      code: 'JOB_NOT_FOUND',
+      error:
+        'Cette génération a expiré ou a été interrompue. Tu peux cliquer sur « Réessayer » sans resaisir ton cours.',
+    });
+    return;
+  }
+
+  res.json({
+    jobId: job.jobId,
+    status: job.status,
+    progress: job.progress,
+    stepLabel: job.stepLabel,
+    steps: job.steps,
+    result: job.status === 'done' ? job.result : undefined,
+    error: job.status === 'error' ? job.error : undefined,
+    updatedAt: job.updatedAt,
+  });
 });
 
 async function startServer() {

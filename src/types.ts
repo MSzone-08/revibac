@@ -150,3 +150,39 @@ export interface GeneratedStudyPackResponse {
     excerptVerified: boolean;
   }>;
 }
+
+export type GenerationJobStepStatus = 'pending' | 'running' | 'done' | 'error';
+
+export type GenerationJobStatus = 'queued' | 'running' | 'done' | 'error';
+
+export interface GenerationJobSteps {
+  preparing: GenerationJobStepStatus;
+  fiche: GenerationJobStepStatus;
+  flashcards: GenerationJobStepStatus;
+  quiz: GenerationJobStepStatus;
+}
+
+export interface CourseDraft {
+  courseText: string;
+  subject: Subject;
+  grade: GradeLevel;
+  customTitle: string;
+  updatedAt: string;
+}
+
+export interface PendingGenerationJob {
+  jobId: string;
+  title: string;
+  subject: Subject;
+  grade: GradeLevel;
+  courseText: string;
+  customTitle?: string;
+  createdAt: string;
+  status: GenerationJobStatus;
+  progress: number;
+  stepLabel: string;
+  steps: GenerationJobSteps;
+  error?: string;
+  isLimitReached?: boolean;
+}
+
