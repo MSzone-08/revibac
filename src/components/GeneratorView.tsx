@@ -669,10 +669,14 @@ export function GeneratorView({
             </div>
 
             {activeJob && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 text-xs">
                 <div className="flex items-center gap-2 text-[#1E3A8A]">
                   <StepStatusIcon status={activeJob.steps.fiche} />
                   <span>Création de ta fiche…</span>
+                </div>
+                <div className="flex items-center gap-2 text-[#1E3A8A]">
+                  <StepStatusIcon status={activeJob.steps.mindmap ?? 'pending'} />
+                  <span>Carte mentale…</span>
                 </div>
                 <div className="flex items-center gap-2 text-[#1E3A8A]">
                   <StepStatusIcon status={activeJob.steps.flashcards} />

@@ -10,6 +10,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import {
+  getAverageNotionMastery,
+  getSortedNotionMasteryEntries,
+} from '../lib/mastery';
 import { formatShortDateFR, isCardDue } from '../lib/sm2';
 import {
   SUBJECTS,
@@ -320,6 +324,12 @@ export function LibraryView({
                   totalCards > 0 ? Math.round((mastered / totalCards) * 100) : 0;
                 const lastQuiz = sheet.quizHistory[0];
                 const isNewlyReady = readyIdSet.has(sheet.id);
+                const notionEntries = getSortedNotionMasteryEntries(
+                  sheet.notionMastery,
+                );
+                const avgNotionMastery = getAverageNotionMastery(
+                  sheet.notionMastery,
+                );
 
                 return (
                   <div
@@ -367,7 +377,25 @@ export function LibraryView({
                           <span>
                             Dernier quiz :{' '}
                             <strong className="text-[#111827]">
-                              {lastQuiz.score}/{lastQuiz.total}
+                              {lastQuiz.mode === 'examen' && lastQuiz.scoreOutOf20 !== undefined
+                                ? `${String(lastQuiz.scoreOutOf20).replace('.', ',')}/20`
+                                : `${lastQuiz.score}/${lastQuiz.total}`}
+                            </strong>
+                          </span>
+                        )}
+                        {avgNotionMastery !== null && (
+                          <span>
+                            Maîtrise notions :{' '}
+                            <strong
+                              className={
+                                avgNotionMastery >= 75
+                                  ? 'text-[#047857]'
+                                  : avgNotionMastery >= 45
+                                    ? 'text-[#B45309]'
+                                    : 'text-[#B91C1C]'
+                              }
+                            >
+                              {avgNotionMastery} %
                             </strong>
                           </span>
                         )}
@@ -380,6 +408,34 @@ export function LibraryView({
                           style={{ width: `${masteryPct}%` }}
                         />
                       </div>
+
+                      {/* Compact per-notion mastery bars */}
+                      {notionEntries.length > 0 && (
+                        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2 max-w-2xl">
+                          {notionEntries.slice(0, 3).map(([notion, stats]) => (
+                            <div key={notion} className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                                <span className="text-[#4B5563] truncate">{notion}</span>
+                                <span className="font-semibold text-[#111827] shrink-0">
+                                  {stats.score} %
+                                </span>
+                              </div>
+                              <div className="h-1 w-full bg-[#E5E7EB] rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full ${
+                                    stats.score >= 75
+                                      ? 'bg-[#047857]'
+                                      : stats.score >= 45
+                                        ? 'bg-[#B45309]'
+                                        : 'bg-[#B91C1C]'
+                                  }`}
+                                  style={{ width: `${stats.score}%` }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -389,6 +445,13 @@ export function LibraryView({
                         className="px-3.5 py-2 text-xs font-medium text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                       >
                         Fiche
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSheet(sheet.id, 'mindmap')}
+                        className="px-3.5 py-2 text-xs font-medium text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Carte
                       </button>
                       <button
                         type="button"

@@ -31,11 +31,20 @@ export type AppView =
   | 'planner'
   | 'dashboard';
 
-export type StudyTab = 'fiche' | 'flashcards' | 'quiz' | 'source';
+export type StudyTab = 'fiche' | 'mindmap' | 'flashcards' | 'quiz' | 'source';
 
 export type CardRating = 'je_sais' | 'a_revoir' | 'je_ne_sais_pas';
 
 export type CardMasteryStatus = 'new' | 'learning' | 'review' | 'mastered';
+
+export type QuizQuestionType =
+  | 'qcm'
+  | 'vrai_faux'
+  | 'ouverte'
+  | 'trous'
+  | 'explique';
+
+export type QuizDifficulty = 'facile' | 'moyen' | 'difficile';
 
 export interface FicheSection {
   heading: string;
@@ -61,6 +70,10 @@ export interface Flashcard {
   id: string;
   question: string;
   answer: string;
+  notion?: string;
+  example?: string;
+  trap?: string;
+  favorite?: boolean;
   sourceExcerpt: string;
   excerptVerified: boolean;
   // Spaced repetition state
@@ -76,9 +89,15 @@ export interface Flashcard {
 
 export interface QuizQuestion {
   id: string;
+  type?: QuizQuestionType;
+  notion?: string;
+  difficulty?: QuizDifficulty;
   question: string;
   options: string[];
   correctIndex: number;
+  expectedAnswer?: string;
+  acceptedAnswers?: string[];
+  keyIdeas?: string[];
   explanation: string;
   sourceExcerpt: string;
   excerptVerified: boolean;
@@ -88,6 +107,42 @@ export interface QuizAttempt {
   date: string;
   score: number;
   total: number;
+  mode?: 'entrainement' | 'examen' | 'notion';
+  scoreOutOf20?: number;
+  notion?: string;
+  durationSeconds?: number;
+}
+
+export interface NotionMastery {
+  correct: number;
+  total: number;
+  score: number; // 0 to 100
+  updatedAt: string;
+}
+
+export interface MindMapSubNode {
+  id: string;
+  label: string;
+  detail?: string;
+  example?: string;
+  sourceExcerpt?: string;
+  excerptVerified?: boolean;
+}
+
+export interface MindMapBranch {
+  id: string;
+  label: string;
+  colorIndex: number;
+  definition: string;
+  example?: string;
+  sourceExcerpt: string;
+  excerptVerified: boolean;
+  children: MindMapSubNode[];
+}
+
+export interface MindMapData {
+  centralTopic: string;
+  branches: MindMapBranch[];
 }
 
 export interface StudySheet {
@@ -103,6 +158,8 @@ export interface StudySheet {
   flashcards: Flashcard[];
   quiz: QuizQuestion[];
   quizHistory: QuizAttempt[];
+  mindMap?: MindMapData;
+  notionMastery?: Record<string, NotionMastery>;
   createdAt: string;
   updatedAt: string;
 }
@@ -129,26 +186,40 @@ export interface PlanConfig {
   createdAt: string;
 }
 
+export interface GeneratedFlashcardPayload {
+  question: string;
+  answer: string;
+  notion?: string;
+  example?: string;
+  trap?: string;
+  sourceExcerpt: string;
+  excerptVerified: boolean;
+}
+
+export interface GeneratedQuizQuestionPayload {
+  type?: QuizQuestionType;
+  notion?: string;
+  difficulty?: QuizDifficulty;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  expectedAnswer?: string;
+  acceptedAnswers?: string[];
+  keyIdeas?: string[];
+  explanation: string;
+  sourceExcerpt: string;
+  excerptVerified: boolean;
+}
+
 export interface GeneratedStudyPackResponse {
   title: string;
   summary: string;
   sections: FicheSection[];
   definitions: DefinitionItem[];
   datesAndFormulas: DateFormulaItem[];
-  flashcards: Array<{
-    question: string;
-    answer: string;
-    sourceExcerpt: string;
-    excerptVerified: boolean;
-  }>;
-  quiz: Array<{
-    question: string;
-    options: string[];
-    correctIndex: number;
-    explanation: string;
-    sourceExcerpt: string;
-    excerptVerified: boolean;
-  }>;
+  mindMap?: MindMapData;
+  flashcards: GeneratedFlashcardPayload[];
+  quiz: GeneratedQuizQuestionPayload[];
 }
 
 export type GenerationJobStepStatus = 'pending' | 'running' | 'done' | 'error';
@@ -158,6 +229,7 @@ export type GenerationJobStatus = 'queued' | 'running' | 'done' | 'error';
 export interface GenerationJobSteps {
   preparing: GenerationJobStepStatus;
   fiche: GenerationJobStepStatus;
+  mindmap?: GenerationJobStepStatus;
   flashcards: GenerationJobStepStatus;
   quiz: GenerationJobStepStatus;
 }
@@ -185,4 +257,3 @@ export interface PendingGenerationJob {
   error?: string;
   isLimitReached?: boolean;
 }
-

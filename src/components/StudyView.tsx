@@ -4,14 +4,18 @@ import {
   Printer,
   Trash2,
 } from 'lucide-react';
+import { buildFallbackMindMap, updateNotionMastery } from '../lib/mastery';
 import { formatShortDateFR } from '../lib/sm2';
 import type {
   Flashcard,
+  GeneratedQuizQuestionPayload,
   QuizAttempt,
+  QuizQuestion,
   StudySheet,
   StudyTab,
 } from '../types';
 import { FlashcardsSession } from './FlashcardsSession';
+import { MindMapView } from './MindMapView';
 import { QuizSession } from './QuizSession';
 import { SourceExcerptBlock } from './SourceExcerptBlock';
 
@@ -65,11 +69,19 @@ export function StudyView({
   const [highlightedExcerpt, setHighlightedExcerpt] = useState<string | null>(null);
   const [showExcerptsInFiche, setShowExcerptsInFiche] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [targetedNotionSession, setTargetedNotionSession] = useState<{
+    notion: string;
+    questions: QuizQuestion[];
+  } | null>(null);
+  const [isTestingNotion, setIsTestingNotion] = useState(false);
+  const [notionTestError, setNotionTestError] = useState<string | null>(null);
 
   const masteredCount = useMemo(
     () => sheet.flashcards.filter((c) => c.status === 'mastered').length,
     [sheet.flashcards],
   );
+
+  const mindMap = useMemo(() => buildFallbackMindMap(sheet), [sheet]);
 
   const handleRateCard = (updatedCard: Flashcard) => {
     const nextCards = sheet.flashcards.map((c) =>
@@ -82,12 +94,96 @@ export function StudyView({
     });
   };
 
+  const handleToggleFavorite = (cardId: string) => {
+    const nextCards = sheet.flashcards.map((c) =>
+      c.id === cardId ? { ...c, favorite: !c.favorite } : c,
+    );
+    onUpdateSheet({
+      ...sheet,
+      flashcards: nextCards,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
   const handleQuizComplete = (attempt: QuizAttempt) => {
     onUpdateSheet({
       ...sheet,
-      quizHistory: [attempt, ...sheet.quizHistory].slice(0, 20),
+      quizHistory: [attempt, ...sheet.quizHistory].slice(0, 25),
       updatedAt: new Date().toISOString(),
     });
+  };
+
+  const handleRecordNotionResult = (
+    notion: string | undefined,
+    isCorrect: boolean,
+  ) => {
+    const nextMastery = updateNotionMastery(sheet.notionMastery, notion, isCorrect);
+    onUpdateSheet({
+      ...sheet,
+      notionMastery: nextMastery,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleAppendQuizQuestions = (newQuestions: QuizQuestion[]) => {
+    if (newQuestions.length === 0) return;
+    onUpdateSheet({
+      ...sheet,
+      quiz: [...sheet.quiz, ...newQuestions],
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleTestNotion = async (notion: string) => {
+    setNotionTestError(null);
+    setIsTestingNotion(true);
+    try {
+      const response = await fetch('/api/quiz/notion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          courseText: sheet.courseText,
+          subject: sheet.subject,
+          grade: sheet.grade,
+          notion,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || !Array.isArray(data.questions) || data.questions.length === 0) {
+        setNotionTestError(
+          data?.error ?? 'Impossible de préparer les 3 questions pour cette notion.',
+        );
+        return;
+      }
+
+      const targeted: QuizQuestion[] = (
+        data.questions as GeneratedQuizQuestionPayload[]
+      ).map((q, idx) => ({
+        id: `${sheet.id}-notion-${Date.now()}-${idx}`,
+        type: q.type ?? 'qcm',
+        notion: q.notion || notion,
+        difficulty: q.difficulty ?? 'moyen',
+        question: q.question,
+        options: q.options,
+        correctIndex: q.correctIndex,
+        expectedAnswer: q.expectedAnswer,
+        acceptedAnswers: q.acceptedAnswers,
+        keyIdeas: q.keyIdeas,
+        explanation: q.explanation,
+        sourceExcerpt: q.sourceExcerpt,
+        excerptVerified: q.excerptVerified,
+      }));
+
+      setTargetedNotionSession({ notion, questions: targeted });
+      setActiveTab('quiz');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      setNotionTestError(
+        'Connexion interrompue. Vérifie ta connexion puis réessaie.',
+      );
+    } finally {
+      setIsTestingNotion(false);
+    }
   };
 
   const handleJumpToSource = (excerpt: string) => {
@@ -98,6 +194,7 @@ export function StudyView({
 
   const tabs: Array<{ id: StudyTab; label: string }> = [
     { id: 'fiche', label: 'Fiche' },
+    { id: 'mindmap', label: 'Carte mentale' },
     { id: 'flashcards', label: `Flashcards (${sheet.flashcards.length})` },
     { id: 'quiz', label: `Quiz (${sheet.quiz.length})` },
     { id: 'source', label: 'Cours source' },
@@ -185,7 +282,12 @@ export function StudyView({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id !== 'quiz' && targetedNotionSession) {
+                    setTargetedNotionSession(null);
+                  }
+                }}
                 className={`relative pb-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'text-[#1D4ED8]'
@@ -205,7 +307,6 @@ export function StudyView({
       {/* Tab Content */}
       {activeTab === 'fiche' && (
         <article className="print-sheet bg-white border border-[#E5E7EB] rounded-2xl p-6 sm:p-10 space-y-10 animate-fade-in">
-          {/* Summary */}
           {sheet.summary && (
             <div className="pb-6 border-b border-[#F1F3F6] flex flex-col sm:flex-row sm:items-start justify-between gap-4">
               <p className="text-base sm:text-lg text-[#1F2937] leading-relaxed max-w-3xl">
@@ -223,7 +324,6 @@ export function StudyView({
             </div>
           )}
 
-          {/* Structured Sections */}
           {sheet.sections.length > 0 && (
             <section className="space-y-7">
               {sheet.sections.map((section, idx) => (
@@ -250,7 +350,6 @@ export function StudyView({
             </section>
           )}
 
-          {/* Definitions */}
           {sheet.definitions.length > 0 && (
             <section className="pt-8 border-t border-[#E5E7EB]">
               <h2 className="font-display text-lg sm:text-xl font-semibold text-[#111827] mb-4">
@@ -281,7 +380,6 @@ export function StudyView({
             </section>
           )}
 
-          {/* Dates, Repères & Formulas */}
           {sheet.datesAndFormulas.length > 0 && (
             <section className="pt-8 border-t border-[#E5E7EB]">
               <h2 className="font-display text-lg sm:text-xl font-semibold text-[#111827] mb-4">
@@ -326,39 +424,65 @@ export function StudyView({
             </section>
           )}
 
-          {/* Quick transitions to active recall */}
           <div className="no-print pt-6 border-t border-[#E5E7EB] flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => setActiveTab('flashcards')}
-              className="px-5 py-2.5 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
+              className="min-h-[46px] px-5 py-2.5 text-sm font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors cursor-pointer"
             >
               Réviser les flashcards
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('quiz')}
-              className="px-5 py-2.5 text-sm font-medium text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors cursor-pointer"
+              className="min-h-[46px] px-5 py-2.5 text-sm font-medium text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors cursor-pointer"
             >
               Lancer le quiz
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('mindmap')}
+              className="min-h-[46px] px-5 py-2.5 text-sm font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] hover:bg-[#DBEAFE] rounded-lg transition-colors cursor-pointer"
+            >
+              Explorer la carte mentale
+            </button>
           </div>
         </article>
+      )}
+
+      {activeTab === 'mindmap' && (
+        <MindMapView
+          mindMap={mindMap}
+          isTestingNotion={isTestingNotion}
+          notionTestError={notionTestError}
+          onTestNotion={(notion) => void handleTestNotion(notion)}
+          onJumpToSource={handleJumpToSource}
+        />
       )}
 
       {activeTab === 'flashcards' && (
         <FlashcardsSession
           cards={sheet.flashcards}
           onRateCard={handleRateCard}
+          onToggleFavorite={handleToggleFavorite}
           onJumpToSource={handleJumpToSource}
         />
       )}
 
       {activeTab === 'quiz' && (
         <QuizSession
+          sheetId={sheet.id}
+          courseText={sheet.courseText}
+          subject={sheet.subject}
+          grade={sheet.grade}
           questions={sheet.quiz}
           history={sheet.quizHistory}
+          notionMastery={sheet.notionMastery}
+          targetedNotionSession={targetedNotionSession}
+          onExitTargetedNotion={() => setTargetedNotionSession(null)}
           onQuizComplete={handleQuizComplete}
+          onRecordNotionResult={handleRecordNotionResult}
+          onAppendQuizQuestions={handleAppendQuizQuestions}
           onJumpToSource={handleJumpToSource}
         />
       )}
@@ -371,7 +495,7 @@ export function StudyView({
                 Texte original de ton cours
               </h2>
               <p className="text-xs text-[#6B7280] mt-0.5">
-                Toutes les questions et flashcards viennent exclusivement de ce texte.
+                Toutes les questions, flashcards et notions de la carte mentale viennent exclusivement de ce texte.
               </p>
             </div>
             {highlightedExcerpt && (

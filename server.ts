@@ -92,27 +92,175 @@ const FICHE_SCHEMA = {
   required: ['title', 'summary', 'sections', 'definitions', 'datesAndFormulas'],
 };
 
+const MINDMAP_SCHEMA = {
+  type: 'object',
+  properties: {
+    centralTopic: {
+      type: 'string',
+      description: 'Thème central court du chapitre (2 à 6 mots).',
+    },
+    branches: {
+      type: 'array',
+      description: '4 à 7 grandes notions / branches principales issues uniquement du cours.',
+      items: {
+        type: 'object',
+        properties: {
+          label: {
+            type: 'string',
+            description: 'Nom court de la grande notion (2 à 5 mots).',
+          },
+          definition: {
+            type: 'string',
+            description: 'Explication ou définition claire et fidèle au cours (1 à 3 phrases).',
+          },
+          example: {
+            type: 'string',
+            description: 'Exemple concret tiré du cours (ou chaîne vide si absent).',
+          },
+          sourceExcerpt: {
+            type: 'string',
+            description: 'Extrait exact mot pour mot copié du cours (6 à 35 mots).',
+          },
+          children: {
+            type: 'array',
+            description: '2 à 5 sous-branches / idées importantes rattachées à cette notion.',
+            items: {
+              type: 'object',
+              properties: {
+                label: {
+                  type: 'string',
+                  description: 'Mots-clés courts (2 à 6 mots).',
+                },
+                detail: {
+                  type: 'string',
+                  description: 'Précision ou définition fidèle au cours (1 à 2 phrases).',
+                },
+                example: {
+                  type: 'string',
+                  description: 'Exemple issu du cours si présent (sinon chaîne vide).',
+                },
+                sourceExcerpt: {
+                  type: 'string',
+                  description: 'Extrait exact mot pour mot copié du cours si disponible (sinon chaîne vide).',
+                },
+              },
+              required: ['label', 'detail', 'example', 'sourceExcerpt'],
+            },
+          },
+        },
+        required: ['label', 'definition', 'example', 'sourceExcerpt', 'children'],
+      },
+    },
+  },
+  required: ['centralTopic', 'branches'],
+};
+
 const FLASHCARDS_SCHEMA = {
   type: 'object',
   properties: {
     flashcards: {
       type: 'array',
-      description: '6 à 10 flashcards question/réponse fondées uniquement sur le texte.',
+      description: 'Au moins 20 flashcards détaillées quand le cours le permet (entre 20 et 24 sur un cours complet, moins uniquement si le texte est très court).',
       items: {
         type: 'object',
         properties: {
-          question: { type: 'string', description: 'Question claire et précise pour mémoriser.' },
-          answer: { type: 'string', description: 'Réponse concise et exacte issue du texte.' },
+          notion: {
+            type: 'string',
+            description: 'Grande notion ou partie du chapitre à laquelle cette carte appartient (2 à 4 mots cohérents entre cartes).',
+          },
+          question: {
+            type: 'string',
+            description: 'Question précise et claire pour le recto.',
+          },
+          answer: {
+            type: 'string',
+            description: 'Réponse détaillée, rigoureuse et pédagogique issue uniquement du cours.',
+          },
+          example: {
+            type: 'string',
+            description: 'Exemple concret tiré du cours pour illustrer la réponse (ou chaîne vide si aucun exemple pertinent).',
+          },
+          trap: {
+            type: 'string',
+            description: 'Piège fréquent ou confusion à éviter lié à cette notion du cours (sans inventer de faits extérieurs).',
+          },
           sourceExcerpt: {
             type: 'string',
-            description: 'Extrait exact mot pour mot copié du cours qui donne la réponse.',
+            description: 'Extrait exact mot pour mot copié du cours (6 à 35 mots) qui prouve la réponse.',
           },
         },
-        required: ['question', 'answer', 'sourceExcerpt'],
+        required: ['notion', 'question', 'answer', 'example', 'trap', 'sourceExcerpt'],
       },
     },
   },
   required: ['flashcards'],
+};
+
+const QUIZ_ITEM_SCHEMA = {
+  type: 'object',
+  properties: {
+    type: {
+      type: 'string',
+      enum: ['qcm', 'vrai_faux', 'ouverte', 'trous', 'explique'],
+      description: 'Type varié de question.',
+    },
+    notion: {
+      type: 'string',
+      description: 'Notion précise du cours (2 à 4 mots cohérents entre questions).',
+    },
+    difficulty: {
+      type: 'string',
+      enum: ['facile', 'moyen', 'difficile'],
+    },
+    question: {
+      type: 'string',
+      description: 'Énoncé clair. Pour "trous", utilise exactement "______" à la place du mot ou groupe de mots à retrouver.',
+    },
+    options: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Exactement 4 propositions pour "qcm", exactement ["Vrai", "Faux"] pour "vrai_faux", tableau vide [] pour "ouverte", "trous" et "explique".',
+    },
+    correctIndex: {
+      type: 'integer',
+      description: 'Pour "qcm" (0 à 3) ou "vrai_faux" (0 = Vrai, 1 = Faux). Mets 0 pour les questions ouvertes.',
+    },
+    expectedAnswer: {
+      type: 'string',
+      description: 'Réponse attendue exacte et courte pour "ouverte" et "trous", ou réponse modèle complète pour "explique". Chaîne vide possible pour qcm/vrai_faux.',
+    },
+    acceptedAnswers: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Variantes acceptées (synonymes, singulier/pluriel) pour "ouverte" et "trous". Tableau vide sinon.',
+    },
+    keyIdeas: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '2 à 4 idées essentielles attendues pour "explique". Tableau vide sinon.',
+    },
+    explanation: {
+      type: 'string',
+      description: 'Explication pédagogique courte et claire justifiant la réponse avec le cours.',
+    },
+    sourceExcerpt: {
+      type: 'string',
+      description: 'Extrait exact mot pour mot copié du cours (6 à 35 mots) qui prouve la réponse.',
+    },
+  },
+  required: [
+    'type',
+    'notion',
+    'difficulty',
+    'question',
+    'options',
+    'correctIndex',
+    'expectedAnswer',
+    'acceptedAnswers',
+    'keyIdeas',
+    'explanation',
+    'sourceExcerpt',
+  ],
 };
 
 const QUIZ_SCHEMA = {
@@ -120,34 +268,19 @@ const QUIZ_SCHEMA = {
   properties: {
     quiz: {
       type: 'array',
-      description: '5 à 8 questions à choix multiples (4 options) basées exclusivement sur le cours.',
-      items: {
-        type: 'object',
-        properties: {
-          question: { type: 'string' },
-          options: {
-            type: 'array',
-            items: { type: 'string' },
-            description: 'Exactement 4 propositions plausibles. Une seule est exacte selon le cours.',
-          },
-          correctIndex: {
-            type: 'integer',
-            description: 'Index entre 0 et 3 de la bonne réponse.',
-          },
-          explanation: {
-            type: 'string',
-            description: 'Explication pédagogique courte et claire justifiant la bonne réponse avec le cours.',
-          },
-          sourceExcerpt: {
-            type: 'string',
-            description: 'Extrait exact mot pour mot copié du cours qui donne la réponse.',
-          },
-        },
-        required: ['question', 'options', 'correctIndex', 'explanation', 'sourceExcerpt'],
-      },
+      description: 'Au moins 20 questions variées quand le cours le permet (20 à 24 sur un cours complet), en mélangeant qcm, vrai_faux, ouverte, trous et explique.',
+      items: QUIZ_ITEM_SCHEMA,
     },
   },
   required: ['quiz'],
+};
+
+const SINGLE_QUESTION_SCHEMA = {
+  type: 'object',
+  properties: {
+    question: QUIZ_ITEM_SCHEMA,
+  },
+  required: ['question'],
 };
 
 function normalizeWhitespace(text: string): string {
@@ -260,8 +393,11 @@ const DAILY_GENERATION_LIMIT =
     : 5;
 const DAILY_FEEDBACK_LIMIT = 3;
 
+const DAILY_MICRO_QUIZ_LIMIT = 40;
+
 const GENERATION_ROUTE_PATHS = [
   '/api/generate',
+  '/api/quiz/more',
   '/api/analyze-course',
   '/api/generate-quiz',
   '/api/explain',
@@ -270,7 +406,7 @@ const GENERATION_ROUTE_PATHS = [
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_COURSE_CHARS = 40000;
-const CONDENSE_THRESHOLD_CHARS = 12000;
+const CONDENSE_THRESHOLD_CHARS = 18000;
 const MIN_LOCAL_PDF_NON_WS_CHARS = 60;
 const JOB_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_STORED_JOBS = 200;
@@ -285,6 +421,7 @@ interface ServerGenerationJob {
   steps: {
     preparing: JobStepStatus;
     fiche: JobStepStatus;
+    mindmap: JobStepStatus;
     flashcards: JobStepStatus;
     quiz: JobStepStatus;
   };
@@ -349,6 +486,7 @@ function parseJsonResponse(interaction: unknown): Record<string, unknown> | null
 function computeJobStepLabel(steps: ServerGenerationJob['steps']): string {
   if (steps.preparing === 'running') return 'Lecture et synthèse du cours…';
   if (steps.fiche === 'running') return 'Création de ta fiche…';
+  if (steps.mindmap === 'running') return 'Carte mentale…';
   if (steps.flashcards === 'running') return 'Flashcards…';
   if (steps.quiz === 'running') return 'Quiz…';
   return 'Finalisation…';
@@ -356,14 +494,16 @@ function computeJobStepLabel(steps: ServerGenerationJob['steps']): string {
 
 function computeJobProgress(steps: ServerGenerationJob['steps']): number {
   let score = 0;
-  if (steps.preparing === 'done') score += 15;
-  else if (steps.preparing === 'running') score += 8;
-  if (steps.fiche === 'done') score += 30;
-  else if (steps.fiche === 'running') score += 10;
-  if (steps.flashcards === 'done') score += 25;
+  if (steps.preparing === 'done') score += 10;
+  else if (steps.preparing === 'running') score += 5;
+  if (steps.fiche === 'done') score += 22;
+  else if (steps.fiche === 'running') score += 8;
+  if (steps.mindmap === 'done') score += 20;
+  else if (steps.mindmap === 'running') score += 7;
+  if (steps.flashcards === 'done') score += 24;
   else if (steps.flashcards === 'running') score += 8;
-  if (steps.quiz === 'done') score += 30;
-  else if (steps.quiz === 'running') score += 10;
+  if (steps.quiz === 'done') score += 24;
+  else if (steps.quiz === 'running') score += 8;
   return Math.min(99, score);
 }
 
@@ -371,6 +511,174 @@ function refreshJobProgress(job: ServerGenerationJob): void {
   job.progress = computeJobProgress(job.steps);
   job.stepLabel = computeJobStepLabel(job.steps);
   job.updatedAt = Date.now();
+}
+
+function normalizeQuizType(rawType: unknown): 'qcm' | 'vrai_faux' | 'ouverte' | 'trous' | 'explique' {
+  if (
+    rawType === 'qcm' ||
+    rawType === 'vrai_faux' ||
+    rawType === 'ouverte' ||
+    rawType === 'trous' ||
+    rawType === 'explique'
+  ) {
+    return rawType;
+  }
+  return 'qcm';
+}
+
+function normalizeDifficulty(rawDiff: unknown): 'facile' | 'moyen' | 'difficile' {
+  if (rawDiff === 'facile' || rawDiff === 'difficile') {
+    return rawDiff;
+  }
+  return 'moyen';
+}
+
+function normalizeQuizItems(rawQuiz: unknown[], rawCourseText: string) {
+  return rawQuiz
+    .filter((q): q is Record<string, unknown> => !!q && typeof q === 'object')
+    .map((q) => {
+      const type = normalizeQuizType(q.type);
+      const difficulty = normalizeDifficulty(q.difficulty);
+      const notion = typeof q.notion === 'string' && q.notion.trim() ? q.notion.trim() : 'Notion clé';
+      const question = typeof q.question === 'string' ? q.question.trim() : '';
+      const explanation = typeof q.explanation === 'string' ? q.explanation.trim() : '';
+      const excerpt = findVerifiedExcerpt(
+        typeof q.sourceExcerpt === 'string' ? q.sourceExcerpt : '',
+        rawCourseText,
+      );
+
+      let options: string[] = [];
+      let correctIndex = 0;
+      const rawExpected = typeof q.expectedAnswer === 'string' ? q.expectedAnswer.trim() : '';
+      const acceptedAnswers = Array.isArray(q.acceptedAnswers)
+        ? q.acceptedAnswers
+            .filter((a): a is string => typeof a === 'string' && a.trim().length > 0)
+            .map((a) => a.trim())
+            .slice(0, 6)
+        : [];
+      const keyIdeas = Array.isArray(q.keyIdeas)
+        ? q.keyIdeas
+            .filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+            .map((k) => k.trim())
+            .slice(0, 6)
+        : [];
+
+      if (type === 'qcm') {
+        options = Array.isArray(q.options)
+          ? q.options
+              .filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
+              .map((o) => o.trim())
+              .slice(0, 4)
+          : [];
+        const rawIdx = typeof q.correctIndex === 'number' ? Math.round(q.correctIndex) : 0;
+        correctIndex = Math.max(0, Math.min(options.length - 1, rawIdx));
+      } else if (type === 'vrai_faux') {
+        options = ['Vrai', 'Faux'];
+        const rawIdx = typeof q.correctIndex === 'number' ? Math.round(q.correctIndex) : 0;
+        correctIndex = rawIdx === 1 ? 1 : 0;
+      }
+
+      const expectedAnswer =
+        type === 'qcm' || type === 'vrai_faux'
+          ? rawExpected || options[correctIndex] || ''
+          : rawExpected;
+
+      return {
+        type,
+        notion,
+        difficulty,
+        question,
+        options,
+        correctIndex,
+        expectedAnswer,
+        acceptedAnswers,
+        keyIdeas: type === 'explique' && keyIdeas.length === 0 && expectedAnswer ? [expectedAnswer] : keyIdeas,
+        explanation,
+        sourceExcerpt: excerpt.text,
+        excerptVerified: excerpt.verified,
+      };
+    })
+    .filter((q) => {
+      if (!q.question) return false;
+      if (q.type === 'qcm') return q.options.length === 4;
+      if (q.type === 'vrai_faux') return q.options.length === 2;
+      return Boolean(q.expectedAnswer || (q.keyIdeas && q.keyIdeas.length > 0));
+    });
+}
+
+function normalizeFlashcardItems(rawFlashcards: unknown[], rawCourseText: string) {
+  return rawFlashcards
+    .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+    .map((c) => {
+      const excerpt = findVerifiedExcerpt(
+        typeof c.sourceExcerpt === 'string' ? c.sourceExcerpt : '',
+        rawCourseText,
+      );
+      return {
+        notion: typeof c.notion === 'string' && c.notion.trim() ? c.notion.trim() : 'Notion clé',
+        question: typeof c.question === 'string' ? c.question.trim() : '',
+        answer: typeof c.answer === 'string' ? c.answer.trim() : '',
+        example: typeof c.example === 'string' ? c.example.trim() : '',
+        trap: typeof c.trap === 'string' ? c.trap.trim() : '',
+        sourceExcerpt: excerpt.text,
+        excerptVerified: excerpt.verified,
+      };
+    })
+    .filter((c) => c.question && c.answer);
+}
+
+function normalizeMindMap(
+  rawMindMap: Record<string, unknown>,
+  rawCourseText: string,
+  fallbackTitle: string,
+) {
+  const centralTopic =
+    (typeof rawMindMap.centralTopic === 'string' && rawMindMap.centralTopic.trim()) ||
+    fallbackTitle;
+  const rawBranches = Array.isArray(rawMindMap.branches) ? rawMindMap.branches : [];
+  const branches = rawBranches
+    .filter((b): b is Record<string, unknown> => !!b && typeof b === 'object')
+    .map((b, bIdx) => {
+      const excerpt = findVerifiedExcerpt(
+        typeof b.sourceExcerpt === 'string' ? b.sourceExcerpt : '',
+        rawCourseText,
+      );
+      const rawChildren = Array.isArray(b.children) ? b.children : [];
+      const children = rawChildren
+        .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+        .map((c, cIdx) => {
+          const childExcerpt =
+            typeof c.sourceExcerpt === 'string' && c.sourceExcerpt.trim()
+              ? findVerifiedExcerpt(c.sourceExcerpt, rawCourseText)
+              : { text: '', verified: false };
+          return {
+            id: `node-${bIdx}-${cIdx}`,
+            label: typeof c.label === 'string' ? c.label.trim() : '',
+            detail: typeof c.detail === 'string' ? c.detail.trim() : '',
+            example: typeof c.example === 'string' ? c.example.trim() : '',
+            sourceExcerpt: childExcerpt.text,
+            excerptVerified: childExcerpt.verified,
+          };
+        })
+        .filter((c) => c.label);
+
+      return {
+        id: `branch-${bIdx}`,
+        label: typeof b.label === 'string' ? b.label.trim() : `Notion ${bIdx + 1}`,
+        colorIndex: bIdx % 7,
+        definition: typeof b.definition === 'string' ? b.definition.trim() : '',
+        example: typeof b.example === 'string' ? b.example.trim() : '',
+        sourceExcerpt: excerpt.text,
+        excerptVerified: excerpt.verified,
+        children,
+      };
+    })
+    .filter((b) => b.label);
+
+  return {
+    centralTopic,
+    branches,
+  };
 }
 
 function isReadableLocalPdfText(text: string): boolean {
@@ -426,6 +734,7 @@ function detectAllowedFile(
 
 const generationHitsByIp = new Map<string, number[]>();
 const feedbackHitsByIp = new Map<string, number[]>();
+const microQuizHitsByIp = new Map<string, number[]>();
 
 const usageStats = {
   startedAt: new Date().toISOString(),
@@ -491,13 +800,14 @@ const cleanupTimer = setInterval(() => {
   const now = Date.now();
   pruneTimestampMap(generationHitsByIp, now);
   pruneTimestampMap(feedbackHitsByIp, now);
+  pruneTimestampMap(microQuizHitsByIp, now);
   pruneJobs(now);
 }, 30 * 60 * 1000);
 cleanupTimer.unref();
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '256kb' }));
+app.use(express.json({ limit: '512kb' }));
 
 // Shared rolling 24h per-IP limit for all Gemini generation routes (counted at launch when accepted).
 app.use(GENERATION_ROUTE_PATHS, (req, res, next) => {
@@ -791,14 +1101,14 @@ async function runGenerationJob(
 
     let workingText = rawCourseText;
 
-    // For very long courses, run a quick faithful condensation before the 3 parallel calls
+    // For very long courses, run a faithful condensation before the 4 parallel calls
     if (rawCourseText.length > CONDENSE_THRESHOLD_CHARS) {
       const condensePrompt = [
-        'Condense ce très long cours en gardant TOUTES les informations essentielles pour réviser.',
-        'Conserve fidèlement : tous les titres, définitions, dates, chiffres, formules, lois, auteurs et phrases clés exactes.',
-        'N’ajoute aucune information extérieure. Supprime uniquement les redondances et exemples longs secondaires.',
+        'Condense ce très long cours en gardant TOUTES les informations essentielles pour réviser en profondeur.',
+        'Conserve fidèlement : tous les titres, notions, définitions, dates, chiffres, formules, lois, auteurs, exemples et pièges mentionnés.',
+        'N’ajoute aucune information extérieure. Supprime uniquement les redondances et digressions secondaires.',
         'Garde des phrases exactes copiées du texte quand elles portent une définition, une date ou une règle clé.',
-        'Objectif : un texte structuré d’environ 6 000 à 9 000 caractères.',
+        'Objectif : un texte riche et structuré d’environ 10 000 à 13 000 caractères.',
         '',
         'COURS COMPLET :',
         rawCourseText,
@@ -809,27 +1119,29 @@ async function runGenerationJob(
         input: condensePrompt,
         store: false,
         generation_config: {
-          thinking_level: 'low',
+          thinking_level: 'medium',
         },
       });
       const condensedText = (condensed as { output_text?: string }).output_text?.trim() || '';
-      if (condensedText.length >= 400) {
+      if (condensedText.length >= 600) {
         workingText = condensedText;
       }
     }
 
     job.steps.preparing = 'done';
     job.steps.fiche = 'running';
+    job.steps.mindmap = 'running';
     job.steps.flashcards = 'running';
     job.steps.quiz = 'running';
     refreshJobProgress(job);
 
     const baseRules = [
-      'Tu es un professeur de lycée bienveillant et rigoureux qui crée des supports de révision pour TekkiBac.',
+      'Tu es un professeur de lycée bienveillant et rigoureux qui crée des supports de révision complets pour TekkiBac.',
       'RÈGLE ABSOLUE : utilise UNIQUEMENT les informations présentes dans le texte du cours fourni.',
       'Ne complète JAMAIS avec tes connaissances extérieures : n’invente aucune date, aucun auteur, aucune formule, aucun chiffre, aucune définition absente du texte.',
       'Pour CHAQUE élément contenant un champ sourceExcerpt, copie mot pour mot un court extrait exact du cours (entre 6 et 35 mots) qui prouve la réponse, sans le paraphraser.',
-      'Utilise un français naturel, irréprochable, sans fautes d’orthographe, avec un tutoiement clair et motivant.',
+      'Utilise un français simple, naturel, irréprochable, sans fautes d’orthographe, avec un tutoiement clair et motivant.',
+      'Qualité avant vitesse : ne raccourcis jamais tes explications, réponses ou exemples.',
     ].join('\n');
 
     const contextHeader = [
@@ -845,10 +1157,10 @@ async function runGenerationJob(
 
     const fichePromise = callGeminiWithRetry(ai, {
       model: 'gemini-helium',
-      input: `${contextHeader}\n\nGénère la fiche de révision structurée (titre, résumé, 3 à 5 parties, définitions, dates/formules). Si le texte ne contient pas de dates/formules ou définitions explicites, renvoie un tableau vide.`,
+      input: `${contextHeader}\n\nGénère la fiche de révision structurée et complète (titre, résumé, 3 à 6 parties riches, définitions détaillées, dates/repères/formules). Si le texte ne contient pas de dates/formules ou définitions explicites, renvoie un tableau vide.`,
       system_instruction: baseRules,
       store: false,
-      generation_config: { thinking_level: 'low' },
+      generation_config: { thinking_level: 'medium' },
       response_format: {
         type: 'text',
         mime_type: 'application/json',
@@ -868,12 +1180,37 @@ async function runGenerationJob(
         throw err;
       });
 
-    const flashcardsPromise = callGeminiWithRetry(ai, {
+    const mindmapPromise = callGeminiWithRetry(ai, {
       model: 'gemini-helium',
-      input: `${contextHeader}\n\nGénère entre 6 et 10 flashcards question/réponse fondées uniquement sur ce cours, chacune avec son extrait exact (sourceExcerpt).`,
+      input: `${contextHeader}\n\nGénère une carte mentale interactive détaillée : un thème central court (centralTopic), 4 à 7 grandes notions (branches) avec définition claire, exemple tiré du cours et extrait exact (sourceExcerpt), et pour chaque branche 2 à 5 sous-branches (children) avec mots-clés courts (label), détail clair (detail), exemple éventuel et extrait exact.`,
       system_instruction: baseRules,
       store: false,
-      generation_config: { thinking_level: 'low' },
+      generation_config: { thinking_level: 'medium' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: MINDMAP_SCHEMA,
+      },
+    })
+      .then((res) => {
+        const parsed = parseJsonResponse(res);
+        if (!parsed) throw new Error('EMPTY_MINDMAP');
+        job.steps.mindmap = 'done';
+        refreshJobProgress(job);
+        return parsed;
+      })
+      .catch((err) => {
+        job.steps.mindmap = 'error';
+        refreshJobProgress(job);
+        throw err;
+      });
+
+    const flashcardsPromise = callGeminiWithRetry(ai, {
+      model: 'gemini-helium',
+      input: `${contextHeader}\n\nGénère AU MOINS 20 flashcards détaillées quand le cours le permet (vise 20 à 24 cartes couvrant toutes les notions du cours). Regroupe-les avec des noms de "notion" cohérents (4 à 6 notions distinctes). Pour chaque carte : question précise au recto ; au verso réponse détaillée (answer), exemple concret tiré du cours (example), piège fréquent ou confusion à éviter (trap), et extrait exact mot pour mot (sourceExcerpt).`,
+      system_instruction: baseRules,
+      store: false,
+      generation_config: { thinking_level: 'medium' },
       response_format: {
         type: 'text',
         mime_type: 'application/json',
@@ -895,10 +1232,10 @@ async function runGenerationJob(
 
     const quizPromise = callGeminiWithRetry(ai, {
       model: 'gemini-helium',
-      input: `${contextHeader}\n\nGénère entre 5 et 8 questions QCM (exactement 4 options plausibles, une seule correcte, correctIndex de 0 à 3, explication courte et sourceExcerpt exact) basées uniquement sur ce cours.`,
+      input: `${contextHeader}\n\nGénère AU MOINS 20 questions d’entraînement variées quand le cours le permet (vise 20 à 24 questions couvrant tout le cours). Mélange obligatoirement les 5 formats : environ 6 "qcm" (4 options plausibles), 4 "vrai_faux" (options ["Vrai", "Faux"]), 4 "trous" (phrase du cours avec exactement "______" à compléter), 3 "ouverte" (réponse courte précise), et 3 "explique" ("Explique avec tes mots…" avec 2 à 4 keyIdeas). Répartis les difficultés (facile, moyen, difficile) et renseigne "notion" de façon cohérente.`,
       system_instruction: baseRules,
       store: false,
-      generation_config: { thinking_level: 'low' },
+      generation_config: { thinking_level: 'medium' },
       response_format: {
         type: 'text',
         mime_type: 'application/json',
@@ -918,13 +1255,15 @@ async function runGenerationJob(
         throw err;
       });
 
-    const [ficheOutcome, flashcardsOutcome, quizOutcome] = await Promise.allSettled([
-      fichePromise,
-      flashcardsPromise,
-      quizPromise,
-    ]);
+    const [ficheOutcome, mindmapOutcome, flashcardsOutcome, quizOutcome] =
+      await Promise.allSettled([
+        fichePromise,
+        mindmapPromise,
+        flashcardsPromise,
+        quizPromise,
+      ]);
 
-    const firstFailure = [ficheOutcome, flashcardsOutcome, quizOutcome].find(
+    const firstFailure = [ficheOutcome, mindmapOutcome, flashcardsOutcome, quizOutcome].find(
       (o): o is PromiseRejectedResult => o.status === 'rejected',
     );
     if (firstFailure) {
@@ -932,6 +1271,7 @@ async function runGenerationJob(
     }
 
     const ficheData = (ficheOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
+    const mindmapData = (mindmapOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
     const flashcardsData = (flashcardsOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
     const quizData = (quizOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
 
@@ -985,49 +1325,14 @@ async function runGenerationJob(
       })
       .filter((item) => item.label && item.value);
 
-    const rawFlashcards = Array.isArray(flashcardsData.flashcards) ? flashcardsData.flashcards : [];
-    const flashcards = rawFlashcards
-      .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
-      .map((c) => {
-        const excerpt = findVerifiedExcerpt(
-          typeof c.sourceExcerpt === 'string' ? c.sourceExcerpt : '',
-          rawCourseText,
-        );
-        return {
-          question: typeof c.question === 'string' ? c.question.trim() : '',
-          answer: typeof c.answer === 'string' ? c.answer.trim() : '',
-          sourceExcerpt: excerpt.text,
-          excerptVerified: excerpt.verified,
-        };
-      })
-      .filter((c) => c.question && c.answer);
-
-    const rawQuiz = Array.isArray(quizData.quiz) ? quizData.quiz : [];
-    const quiz = rawQuiz
-      .filter((q): q is Record<string, unknown> => !!q && typeof q === 'object')
-      .map((q) => {
-        const options = Array.isArray(q.options)
-          ? q.options
-              .filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
-              .map((o) => o.trim())
-              .slice(0, 4)
-          : [];
-        const rawIdx = typeof q.correctIndex === 'number' ? Math.round(q.correctIndex) : 0;
-        const correctIndex = Math.max(0, Math.min(options.length - 1, rawIdx));
-        const excerpt = findVerifiedExcerpt(
-          typeof q.sourceExcerpt === 'string' ? q.sourceExcerpt : '',
-          rawCourseText,
-        );
-        return {
-          question: typeof q.question === 'string' ? q.question.trim() : '',
-          options,
-          correctIndex,
-          explanation: typeof q.explanation === 'string' ? q.explanation.trim() : '',
-          sourceExcerpt: excerpt.text,
-          excerptVerified: excerpt.verified,
-        };
-      })
-      .filter((q) => q.question && q.options.length === 4);
+    const flashcards = normalizeFlashcardItems(
+      Array.isArray(flashcardsData.flashcards) ? flashcardsData.flashcards : [],
+      rawCourseText,
+    );
+    const quiz = normalizeQuizItems(
+      Array.isArray(quizData.quiz) ? quizData.quiz : [],
+      rawCourseText,
+    );
 
     if (flashcards.length === 0 || quiz.length === 0) {
       job.status = 'error';
@@ -1043,6 +1348,7 @@ async function runGenerationJob(
       (typeof ficheData.title === 'string' && ficheData.title.trim()) ||
       `Fiche de ${subject}`;
     const summary = typeof ficheData.summary === 'string' ? ficheData.summary.trim() : '';
+    const mindMap = normalizeMindMap(mindmapData, rawCourseText, title);
 
     job.result = {
       title,
@@ -1050,6 +1356,7 @@ async function runGenerationJob(
       sections,
       definitions,
       datesAndFormulas,
+      mindMap,
       flashcards,
       quiz,
     };
@@ -1122,6 +1429,7 @@ app.post('/api/generate', (req, res) => {
     steps: {
       preparing: 'pending',
       fiche: 'pending',
+      mindmap: 'pending',
       flashcards: 'pending',
       quiz: 'pending',
     },
@@ -1166,6 +1474,257 @@ app.get('/api/jobs/:jobId', (req, res) => {
     error: job.status === 'error' ? job.error : undefined,
     updatedAt: job.updatedAt,
   });
+});
+
+// Generate a fresh batch of mixed questions on the same course (counts toward daily limit).
+app.post('/api/quiz/more', async (req, res) => {
+  const body = req.body ?? {};
+  const rawCourseText = typeof body.courseText === 'string' ? body.courseText.trim() : '';
+  const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+  const grade = typeof body.grade === 'string' ? body.grade.trim() : '';
+  const existingQuestions = Array.isArray(body.existingQuestions)
+    ? body.existingQuestions
+        .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
+        .slice(0, 60)
+    : [];
+
+  if (rawCourseText.length < 80 || rawCourseText.length > MAX_COURSE_CHARS) {
+    res.status(400).json({ error: 'Le texte du cours est invalide pour générer de nouvelles questions.' });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'Le service de génération n’est pas encore configuré. Vérifie la clé Gemini dans Settings > Secrets.',
+    });
+    return;
+  }
+
+  try {
+    const prompt = [
+      `Matière : ${subject || 'Général'} · Classe : ${grade || 'Lycée'}`,
+      'Génère une NOUVELLE série de 12 à 15 questions d’entraînement variées à partir UNIQUEMENT de ce cours.',
+      'Mélange obligatoirement : "qcm", "vrai_faux", "trous" (avec "______"), "ouverte" et "explique" (avec keyIdeas).',
+      'N’invente aucune information absente du texte. Inclus un sourceExcerpt exact mot pour mot pour chaque question.',
+      existingQuestions.length > 0
+        ? `ÉVITE de répéter ces questions déjà posées :\n- ${existingQuestions.slice(0, 35).join('\n- ')}`
+        : '',
+      '',
+      'COURS SOURCE :',
+      '---',
+      rawCourseText.slice(0, 24000),
+      '---',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const interaction = await callGeminiWithRetry(ai, {
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction:
+        'Tu es un professeur de lycée rigoureux pour TekkiBac. Utilise uniquement le texte fourni. Qualité avant vitesse : rédige des questions variées, précises et pédagogiques avec des extraits exacts du cours.',
+      store: false,
+      generation_config: { thinking_level: 'medium' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: QUIZ_SCHEMA,
+      },
+    });
+
+    const parsed = parseJsonResponse(interaction);
+    const questions = normalizeQuizItems(
+      parsed && Array.isArray(parsed.quiz) ? parsed.quiz : [],
+      rawCourseText,
+    );
+
+    if (questions.length === 0) {
+      res.status(502).json({
+        error: 'Aucune nouvelle question exploitable n’a pu être générée. Réessaie dans un instant.',
+      });
+      return;
+    }
+
+    res.json({ questions });
+  } catch (err: unknown) {
+    console.error('[api/quiz/more] error:', err instanceof Error ? err.message : String(err));
+    res.status(500).json({
+      error: getFriendlyGeminiErrorMessage(
+        err,
+        'Impossible de générer de nouvelles questions pour le moment. Réessaie dans quelques secondes.',
+      ),
+    });
+  }
+});
+
+// Generate 1 harder or easier follow-up question on a specific notion (light safety limiter).
+app.post('/api/quiz/adjust', async (req, res) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  if (getRecentHits(microQuizHitsByIp, ip, now).length >= DAILY_MICRO_QUIZ_LIMIT) {
+    res.status(429).json({
+      error: 'Tu as généré beaucoup de questions ciblées aujourd’hui. Reviens un peu plus tard.',
+    });
+    return;
+  }
+
+  const body = req.body ?? {};
+  const rawCourseText = typeof body.courseText === 'string' ? body.courseText.trim() : '';
+  const notion = typeof body.notion === 'string' ? body.notion.trim() : 'Notion clé';
+  const targetDifficulty = body.targetDifficulty === 'facile' ? 'facile' : 'difficile';
+  const currentQuestion = typeof body.currentQuestion === 'string' ? body.currentQuestion.trim() : '';
+  const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+  const grade = typeof body.grade === 'string' ? body.grade.trim() : '';
+
+  if (rawCourseText.length < 80 || rawCourseText.length > MAX_COURSE_CHARS) {
+    res.status(400).json({ error: 'Texte du cours invalide.' });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'Le service de génération n’est pas encore configuré.',
+    });
+    return;
+  }
+
+  try {
+    const prompt = [
+      `Matière : ${subject || 'Général'} · Classe : ${grade || 'Lycée'}`,
+      `Notion ciblée : ${notion}`,
+      `Niveau demandé : ${targetDifficulty === 'difficile' ? 'PLUS DIFFICILE (demande une compréhension fine, un lien ou une application précise issue du cours)' : 'PLUS FACILE (question directe, accessible et rassurante issue du cours)'}`,
+      currentQuestion ? `Évite de répéter cette question : « ${currentQuestion} »` : '',
+      'Génère exactement UNE question basée uniquement sur le cours, avec un sourceExcerpt exact mot pour mot.',
+      '',
+      'COURS SOURCE :',
+      '---',
+      rawCourseText.slice(0, 20000),
+      '---',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const interaction = await callGeminiWithRetry(ai, {
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction:
+        'Tu es un professeur de lycée bienveillant pour TekkiBac. Utilise uniquement le texte fourni. Aucune connaissance extérieure.',
+      store: false,
+      generation_config: { thinking_level: 'medium' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: SINGLE_QUESTION_SCHEMA,
+      },
+    });
+
+    const parsed = parseJsonResponse(interaction);
+    const items = normalizeQuizItems(
+      parsed && parsed.question ? [parsed.question] : [],
+      rawCourseText,
+    );
+
+    if (items.length === 0) {
+      res.status(502).json({ error: 'Impossible de créer une question adaptée. Réessaie.' });
+      return;
+    }
+
+    recordHit(microQuizHitsByIp, ip, now);
+    res.json({ question: { ...items[0], notion, difficulty: targetDifficulty } });
+  } catch (err: unknown) {
+    console.error('[api/quiz/adjust] error:', err instanceof Error ? err.message : String(err));
+    res.status(500).json({
+      error: getFriendlyGeminiErrorMessage(
+        err,
+        'Impossible d’ajuster la question pour le moment. Réessaie.',
+      ),
+    });
+  }
+});
+
+// Generate 3 targeted questions for a mind-map node ("Me tester sur cette notion").
+app.post('/api/quiz/notion', async (req, res) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  if (getRecentHits(microQuizHitsByIp, ip, now).length >= DAILY_MICRO_QUIZ_LIMIT) {
+    res.status(429).json({
+      error: 'Tu as lancé beaucoup de tests ciblés aujourd’hui. Reviens un peu plus tard.',
+    });
+    return;
+  }
+
+  const body = req.body ?? {};
+  const rawCourseText = typeof body.courseText === 'string' ? body.courseText.trim() : '';
+  const notion = typeof body.notion === 'string' ? body.notion.trim() : '';
+  const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+  const grade = typeof body.grade === 'string' ? body.grade.trim() : '';
+
+  if (rawCourseText.length < 80 || rawCourseText.length > MAX_COURSE_CHARS || !notion) {
+    res.status(400).json({ error: 'Paramètres invalides pour ce test ciblé.' });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'Le service de génération n’est pas encore configuré.',
+    });
+    return;
+  }
+
+  try {
+    const prompt = [
+      `Matière : ${subject || 'Général'} · Classe : ${grade || 'Lycée'}`,
+      `Notion précise à tester : « ${notion} »`,
+      'Génère exactement 3 questions ciblées et variées (par exemple 1 QCM, 1 texte à trous ou vrai/faux, 1 question ouverte courte ou explique) UNIQUEMENT sur cette notion et uniquement à partir du cours fourni.',
+      'Inclus un sourceExcerpt exact mot pour mot pour chaque question.',
+      '',
+      'COURS SOURCE :',
+      '---',
+      rawCourseText.slice(0, 20000),
+      '---',
+    ].join('\n');
+
+    const interaction = await callGeminiWithRetry(ai, {
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction:
+        'Tu es un professeur de lycée rigoureux pour TekkiBac. Utilise uniquement le texte fourni. Aucune information extérieure.',
+      store: false,
+      generation_config: { thinking_level: 'medium' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: QUIZ_SCHEMA,
+      },
+    });
+
+    const parsed = parseJsonResponse(interaction);
+    const items = normalizeQuizItems(
+      parsed && Array.isArray(parsed.quiz) ? parsed.quiz : [],
+      rawCourseText,
+    )
+      .slice(0, 3)
+      .map((item) => ({ ...item, notion }));
+
+    if (items.length === 0) {
+      res.status(502).json({ error: 'Impossible de créer les 3 questions pour cette notion.' });
+      return;
+    }
+
+    recordHit(microQuizHitsByIp, ip, now);
+    res.json({ questions: items });
+  } catch (err: unknown) {
+    console.error('[api/quiz/notion] error:', err instanceof Error ? err.message : String(err));
+    res.status(500).json({
+      error: getFriendlyGeminiErrorMessage(
+        err,
+        'Impossible de créer ce test ciblé pour le moment. Réessaie.',
+      ),
+    });
+  }
 });
 
 async function startServer() {

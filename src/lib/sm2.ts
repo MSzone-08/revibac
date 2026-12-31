@@ -8,11 +8,21 @@ export function createInitialFlashcard(
   answer: string,
   sourceExcerpt: string,
   excerptVerified: boolean,
+  extras?: {
+    notion?: string;
+    example?: string;
+    trap?: string;
+    favorite?: boolean;
+  },
 ): Flashcard {
   return {
     id,
     question,
     answer,
+    notion: extras?.notion,
+    example: extras?.example,
+    trap: extras?.trap,
+    favorite: extras?.favorite ?? false,
     sourceExcerpt,
     excerptVerified,
     repetitions: 0,

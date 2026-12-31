@@ -61,6 +61,8 @@ function buildSheetFromJob(
     sections: pack.sections || [],
     definitions: pack.definitions || [],
     datesAndFormulas: pack.datesAndFormulas || [],
+    mindMap: pack.mindMap,
+    notionMastery: {},
     flashcards: (pack.flashcards || []).map((card, idx) =>
       createInitialFlashcard(
         `${sheetId}-card-${idx}`,
@@ -68,13 +70,25 @@ function buildSheetFromJob(
         card.answer,
         card.sourceExcerpt,
         card.excerptVerified,
+        {
+          notion: card.notion,
+          example: card.example,
+          trap: card.trap,
+          favorite: false,
+        },
       ),
     ),
     quiz: (pack.quiz || []).map((q, idx) => ({
       id: `${sheetId}-q-${idx}`,
+      type: q.type ?? 'qcm',
+      notion: q.notion,
+      difficulty: q.difficulty ?? 'moyen',
       question: q.question,
       options: q.options,
       correctIndex: q.correctIndex,
+      expectedAnswer: q.expectedAnswer,
+      acceptedAnswers: q.acceptedAnswers,
+      keyIdeas: q.keyIdeas,
       explanation: q.explanation,
       sourceExcerpt: q.sourceExcerpt,
       excerptVerified: q.excerptVerified,
@@ -322,6 +336,7 @@ export default function App() {
         steps: data.steps || {
           preparing: 'pending',
           fiche: 'pending',
+          mindmap: 'pending',
           flashcards: 'pending',
           quiz: 'pending',
         },
@@ -358,6 +373,7 @@ export default function App() {
               steps: {
                 preparing: 'pending',
                 fiche: 'pending',
+                mindmap: 'pending',
                 flashcards: 'pending',
                 quiz: 'pending',
               },
@@ -409,6 +425,7 @@ export default function App() {
         steps: data.steps || {
           preparing: 'pending',
           fiche: 'pending',
+          mindmap: 'pending',
           flashcards: 'pending',
           quiz: 'pending',
         },
