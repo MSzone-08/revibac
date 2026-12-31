@@ -2,6 +2,8 @@ import type {
   MindMapBranch,
   MindMapData,
   NotionMastery,
+  PresentationData,
+  PresentationSlide,
   QuizQuestion,
   StudySheet,
 } from '../types';
@@ -303,3 +305,148 @@ export function buildFallbackMindMap(sheet: StudySheet): MindMapData {
     branches,
   };
 }
+
+// Derive a clean slide presentation strictly from a legacy sheet's own saved content
+export function buildFallbackPresentation(sheet: StudySheet): PresentationData {
+  if (sheet.presentation && sheet.presentation.slides.length > 0) {
+    return sheet.presentation;
+  }
+
+  const slides: PresentationSlide[] = [];
+
+  // 1. Title slide
+  slides.push({
+    id: `${sheet.id}-slide-title`,
+    kind: 'titre',
+    kicker: `${sheet.subject} · ${sheet.grade}`,
+    title: sheet.title,
+    subtitle:
+      sheet.summary ||
+      `Présentation claire et progressive de ton cours de ${sheet.subject}.`,
+  });
+
+  // 2. Plan slide
+  const planItems = sheet.sections.map((s) => s.heading);
+  if (planItems.length > 0) {
+    slides.push({
+      id: `${sheet.id}-slide-plan`,
+      kind: 'plan',
+      kicker: 'Plan du cours',
+      title: 'Ce que nous allons voir',
+      bullets: planItems.slice(0, 6),
+    });
+  }
+
+  // 3. One idea slide per section (using first point as keyIdea, rest as concise bullets)
+  sheet.sections.forEach((section, idx) => {
+    const [firstPoint, ...restPoints] = section.keyPoints;
+    slides.push({
+      id: `${sheet.id}-slide-sec-${idx}`,
+      kind: 'idee',
+      kicker: `Idée ${idx + 1}`,
+      title: section.heading,
+      keyIdea: firstPoint || section.heading,
+      bullets: restPoints.slice(0, 4),
+    });
+  });
+
+  // 4. Simplified schema slide from mind map or definitions
+  if (sheet.mindMap && sheet.mindMap.branches.length > 0) {
+    slides.push({
+      id: `${sheet.id}-slide-schema`,
+      kind: 'schema',
+      kicker: 'Schéma simplifié',
+      title: 'Vue d’ensemble des notions',
+      diagram: {
+        type: 'bloc_central',
+        caption: sheet.mindMap.centralTopic,
+        nodes: sheet.mindMap.branches.slice(0, 6).map((b) => ({
+          label: b.label,
+          detail: b.definition.length > 90 ? `${b.definition.slice(0, 87).trim()}…` : b.definition,
+        })),
+      },
+      sourceExcerpt: sheet.mindMap.branches[0]?.sourceExcerpt || undefined,
+      excerptVerified: sheet.mindMap.branches[0]?.excerptVerified,
+    });
+  } else if (sheet.definitions.length >= 2) {
+    slides.push({
+      id: `${sheet.id}-slide-defs`,
+      kind: 'schema',
+      kicker: 'Repères essentiels',
+      title: 'Notions clés en un coup d’œil',
+      diagram: {
+        type: 'etapes',
+        caption: 'Définitions issues de ton cours',
+        nodes: sheet.definitions.slice(0, 5).map((d) => ({
+          label: d.term,
+          detail: d.definition.length > 95 ? `${d.definition.slice(0, 92).trim()}…` : d.definition,
+        })),
+      },
+      sourceExcerpt: sheet.definitions[0]?.sourceExcerpt || undefined,
+      excerptVerified: sheet.definitions[0]?.excerptVerified,
+    });
+  }
+
+  // 5. Key dates / formulas example slide if available
+  if (sheet.datesAndFormulas.length > 0) {
+    slides.push({
+      id: `${sheet.id}-slide-repere`,
+      kind: 'exemple',
+      kicker: 'Repères du cours',
+      title: 'Dates, chiffres et formules à connaître',
+      exampleText: sheet.datesAndFormulas
+        .slice(0, 4)
+        .map((item) => `${item.label} : ${item.value}`)
+        .join(' · '),
+      bullets: sheet.datesAndFormulas
+        .slice(0, 5)
+        .map((item) => `${item.label} → ${item.value}`),
+      sourceExcerpt: sheet.datesAndFormulas[0]?.sourceExcerpt || undefined,
+      excerptVerified: sheet.datesAndFormulas[0]?.excerptVerified,
+    });
+  }
+
+  // 6. Summary slide
+  const summaryBullets: string[] = [];
+  if (sheet.summary) summaryBullets.push(sheet.summary);
+  sheet.sections.slice(0, 3).forEach((s) => {
+    if (s.keyPoints[0] && summaryBullets.length < 4) {
+      summaryBullets.push(`${s.heading} : ${s.keyPoints[0]}`);
+    }
+  });
+  slides.push({
+    id: `${sheet.id}-slide-resume`,
+    kind: 'resume',
+    kicker: 'En résumé',
+    title: 'L’essentiel à retenir',
+    bullets: summaryBullets.length > 0 ? summaryBullets : [sheet.title],
+  });
+
+  // 7. Practice questions slide
+  const practiceQuestions = sheet.quiz.slice(0, 3).map((q) => ({
+    question: q.question,
+    answer:
+      q.expectedAnswer ||
+      (q.options && q.options[q.correctIndex]) ||
+      q.explanation,
+    hint: q.notion ? `Indice : regarde la notion « ${q.notion} ».` : undefined,
+  }));
+  if (practiceQuestions.length > 0) {
+    slides.push({
+      id: `${sheet.id}-slide-questions`,
+      kind: 'questions',
+      kicker: 'Pour t’entraîner',
+      title: 'Vérifie que tu as bien compris',
+      questions: practiceQuestions,
+      sourceExcerpt: sheet.quiz[0]?.sourceExcerpt || undefined,
+      excerptVerified: sheet.quiz[0]?.excerptVerified,
+    });
+  }
+
+  return {
+    deckTitle: sheet.title,
+    subjectLabel: `${sheet.subject} · ${sheet.grade}`,
+    slides,
+  };
+}
+

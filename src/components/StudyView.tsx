@@ -4,7 +4,11 @@ import {
   Printer,
   Trash2,
 } from 'lucide-react';
-import { buildFallbackMindMap, updateNotionMastery } from '../lib/mastery';
+import {
+  buildFallbackMindMap,
+  buildFallbackPresentation,
+  updateNotionMastery,
+} from '../lib/mastery';
 import { formatShortDateFR } from '../lib/sm2';
 import type {
   Flashcard,
@@ -16,6 +20,7 @@ import type {
 } from '../types';
 import { FlashcardsSession } from './FlashcardsSession';
 import { MindMapView } from './MindMapView';
+import { PresentationViewer } from './PresentationViewer';
 import { QuizSession } from './QuizSession';
 import { SourceExcerptBlock } from './SourceExcerptBlock';
 
@@ -82,6 +87,7 @@ export function StudyView({
   );
 
   const mindMap = useMemo(() => buildFallbackMindMap(sheet), [sheet]);
+  const presentation = useMemo(() => buildFallbackPresentation(sheet), [sheet]);
 
   const handleRateCard = (updatedCard: Flashcard) => {
     const nextCards = sheet.flashcards.map((c) =>
@@ -194,6 +200,7 @@ export function StudyView({
 
   const tabs: Array<{ id: StudyTab; label: string }> = [
     { id: 'fiche', label: 'Fiche' },
+    { id: 'presentation', label: 'Présentation' },
     { id: 'mindmap', label: 'Carte mentale' },
     { id: 'flashcards', label: `Flashcards (${sheet.flashcards.length})` },
     { id: 'quiz', label: `Quiz (${sheet.quiz.length})` },
@@ -441,6 +448,13 @@ export function StudyView({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('presentation')}
+              className="min-h-[46px] px-5 py-2.5 text-sm font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] hover:bg-[#DBEAFE] rounded-lg transition-colors cursor-pointer"
+            >
+              Voir la présentation
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('mindmap')}
               className="min-h-[46px] px-5 py-2.5 text-sm font-medium text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] hover:bg-[#DBEAFE] rounded-lg transition-colors cursor-pointer"
             >
@@ -448,6 +462,17 @@ export function StudyView({
             </button>
           </div>
         </article>
+      )}
+
+      {activeTab === 'presentation' && (
+        <PresentationViewer
+          presentation={presentation}
+          onJumpToSource={handleJumpToSource}
+          onOpenTab={(tab) => {
+            setActiveTab(tab);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
       )}
 
       {activeTab === 'mindmap' && (
@@ -495,7 +520,7 @@ export function StudyView({
                 Texte original de ton cours
               </h2>
               <p className="text-xs text-[#6B7280] mt-0.5">
-                Toutes les questions, flashcards et notions de la carte mentale viennent exclusivement de ce texte.
+                Toutes les diapositives, questions, flashcards et notions de la carte mentale viennent exclusivement de ce texte.
               </p>
             </div>
             {highlightedExcerpt && (

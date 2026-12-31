@@ -31,7 +31,13 @@ export type AppView =
   | 'planner'
   | 'dashboard';
 
-export type StudyTab = 'fiche' | 'mindmap' | 'flashcards' | 'quiz' | 'source';
+export type StudyTab =
+  | 'fiche'
+  | 'presentation'
+  | 'mindmap'
+  | 'flashcards'
+  | 'quiz'
+  | 'source';
 
 export type CardRating = 'je_sais' | 'a_revoir' | 'je_ne_sais_pas';
 
@@ -145,6 +151,59 @@ export interface MindMapData {
   branches: MindMapBranch[];
 }
 
+export type SlideKind =
+  | 'titre'
+  | 'plan'
+  | 'idee'
+  | 'exemple'
+  | 'schema'
+  | 'resume'
+  | 'questions';
+
+export type SlideDiagramType =
+  | 'etapes'
+  | 'comparaison'
+  | 'cycles'
+  | 'bloc_central';
+
+export interface SlideDiagramNode {
+  label: string;
+  detail?: string;
+}
+
+export interface SlideDiagram {
+  type: SlideDiagramType;
+  caption?: string;
+  nodes: SlideDiagramNode[];
+}
+
+export interface SlidePracticeQuestion {
+  question: string;
+  hint?: string;
+  answer: string;
+}
+
+export interface PresentationSlide {
+  id: string;
+  kind: SlideKind;
+  title: string;
+  subtitle?: string;
+  kicker?: string;
+  keyIdea?: string;
+  bullets?: string[];
+  exampleText?: string;
+  diagram?: SlideDiagram;
+  questions?: SlidePracticeQuestion[];
+  sourceExcerpt?: string;
+  excerptVerified?: boolean;
+}
+
+export interface PresentationData {
+  deckTitle: string;
+  subjectLabel?: string;
+  slides: PresentationSlide[];
+}
+
 export interface StudySheet {
   id: string;
   title: string;
@@ -159,6 +218,7 @@ export interface StudySheet {
   quiz: QuizQuestion[];
   quizHistory: QuizAttempt[];
   mindMap?: MindMapData;
+  presentation?: PresentationData;
   notionMastery?: Record<string, NotionMastery>;
   createdAt: string;
   updatedAt: string;
@@ -218,6 +278,7 @@ export interface GeneratedStudyPackResponse {
   definitions: DefinitionItem[];
   datesAndFormulas: DateFormulaItem[];
   mindMap?: MindMapData;
+  presentation?: PresentationData;
   flashcards: GeneratedFlashcardPayload[];
   quiz: GeneratedQuizQuestionPayload[];
 }
@@ -229,6 +290,7 @@ export type GenerationJobStatus = 'queued' | 'running' | 'done' | 'error';
 export interface GenerationJobSteps {
   preparing: GenerationJobStepStatus;
   fiche: GenerationJobStepStatus;
+  presentation?: GenerationJobStepStatus;
   mindmap?: GenerationJobStepStatus;
   flashcards: GenerationJobStepStatus;
   quiz: GenerationJobStepStatus;

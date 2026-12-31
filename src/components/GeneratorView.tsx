@@ -669,10 +669,14 @@ export function GeneratorView({
             </div>
 
             {activeJob && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1 text-xs">
                 <div className="flex items-center gap-2 text-[#1E3A8A]">
                   <StepStatusIcon status={activeJob.steps.fiche} />
                   <span>Création de ta fiche…</span>
+                </div>
+                <div className="flex items-center gap-2 text-[#1E3A8A]">
+                  <StepStatusIcon status={activeJob.steps.presentation ?? 'pending'} />
+                  <span>Présentation…</span>
                 </div>
                 <div className="flex items-center gap-2 text-[#1E3A8A]">
                   <StepStatusIcon status={activeJob.steps.mindmap ?? 'pending'} />
@@ -708,7 +712,7 @@ export function GeneratorView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-[#F1F3F6]">
           <div className="flex items-center gap-2 text-xs text-[#6B7280]">
             <FileText className="w-4 h-4 shrink-0" />
-            <span>Fiche structurée · Flashcards · Quiz corrigé</span>
+            <span>Fiche · Présentation · Carte mentale · Flashcards · Quiz</span>
           </div>
 
           <button

@@ -62,6 +62,7 @@ function buildSheetFromJob(
     definitions: pack.definitions || [],
     datesAndFormulas: pack.datesAndFormulas || [],
     mindMap: pack.mindMap,
+    presentation: pack.presentation,
     notionMastery: {},
     flashcards: (pack.flashcards || []).map((card, idx) =>
       createInitialFlashcard(
@@ -336,6 +337,7 @@ export default function App() {
         steps: data.steps || {
           preparing: 'pending',
           fiche: 'pending',
+          presentation: 'pending',
           mindmap: 'pending',
           flashcards: 'pending',
           quiz: 'pending',
@@ -373,6 +375,7 @@ export default function App() {
               steps: {
                 preparing: 'pending',
                 fiche: 'pending',
+                presentation: 'pending',
                 mindmap: 'pending',
                 flashcards: 'pending',
                 quiz: 'pending',
@@ -425,6 +428,7 @@ export default function App() {
         steps: data.steps || {
           preparing: 'pending',
           fiche: 'pending',
+          presentation: 'pending',
           mindmap: 'pending',
           flashcards: 'pending',
           quiz: 'pending',

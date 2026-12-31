@@ -283,6 +283,110 @@ const SINGLE_QUESTION_SCHEMA = {
   required: ['question'],
 };
 
+const PRESENTATION_SCHEMA = {
+  type: 'object',
+  properties: {
+    deckTitle: {
+      type: 'string',
+      description: 'Titre clair et accrocheur de la présentation du chapitre.',
+    },
+    slides: {
+      type: 'array',
+      description:
+        'Entre 9 et 15 diapositives claires et progressives (une idée principale par diapo). Inclut obligatoirement : 1 diapo "titre", 1 diapo "plan", plusieurs diapos "idee", au moins 1 diapo "exemple" si le cours en contient, 1 à 2 diapos "schema" (schéma/carte simplifiée), 1 diapo "resume" et 1 diapo "questions" (3 à 4 questions pour s’entraîner).',
+      items: {
+        type: 'object',
+        properties: {
+          kind: {
+            type: 'string',
+            enum: ['titre', 'plan', 'idee', 'exemple', 'schema', 'resume', 'questions'],
+          },
+          kicker: {
+            type: 'string',
+            description: 'Courte étiquette au-dessus du titre (ex. "Plan du cours", "Idée 2", "Exemple du cours", "Schéma simplifié", "En résumé", "Pour t’entraîner").',
+          },
+          title: {
+            type: 'string',
+            description: 'Titre court, clair et percutant de la diapositive (3 à 10 mots).',
+          },
+          subtitle: {
+            type: 'string',
+            description: 'Sous-titre bref pour la diapo "titre" (ou chaîne vide sinon).',
+          },
+          keyIdea: {
+            type: 'string',
+            description: 'Une seule idée essentielle en 1 à 2 phrases simples et très lisibles (surtout pour "idee"). Chaîne vide si non pertinent.',
+          },
+          bullets: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Points courts et clairs (max 4 à 5 points, jamais de pavé de texte). Utilisé pour "plan", "idee", "exemple" et "resume". Tableau vide si non pertinent.',
+          },
+          exampleText: {
+            type: 'string',
+            description: 'Exemple concret ou cas pratique tiré du cours pour "exemple" (ou chaîne vide sinon).',
+          },
+          diagram: {
+            type: 'object',
+            description: 'Uniquement pour les diapos "schema" : schéma simplifié à 2 à 6 éléments.',
+            properties: {
+              type: {
+                type: 'string',
+                enum: ['etapes', 'comparaison', 'cycles', 'bloc_central'],
+              },
+              caption: {
+                type: 'string',
+                description: 'Titre court ou sujet central du schéma.',
+              },
+              nodes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    label: { type: 'string', description: 'Mots-clés courts (2 à 5 mots).' },
+                    detail: { type: 'string', description: 'Courte explication (1 phrase max).' },
+                  },
+                  required: ['label', 'detail'],
+                },
+              },
+            },
+            required: ['type', 'caption', 'nodes'],
+          },
+          questions: {
+            type: 'array',
+            description: 'Uniquement pour la diapo "questions" : 3 à 4 questions simples pour s’entraîner avec indice optionnel et réponse courte.',
+            items: {
+              type: 'object',
+              properties: {
+                question: { type: 'string' },
+                hint: { type: 'string' },
+                answer: { type: 'string' },
+              },
+              required: ['question', 'hint', 'answer'],
+            },
+          },
+          sourceExcerpt: {
+            type: 'string',
+            description: 'Extrait exact mot pour mot copié du cours (6 à 35 mots) justifiant cette diapositive. Chaîne vide uniquement pour "titre" ou "plan".',
+          },
+        },
+        required: [
+          'kind',
+          'kicker',
+          'title',
+          'subtitle',
+          'keyIdea',
+          'bullets',
+          'exampleText',
+          'questions',
+          'sourceExcerpt',
+        ],
+      },
+    },
+  },
+  required: ['deckTitle', 'slides'],
+};
+
 function normalizeWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
@@ -421,6 +525,7 @@ interface ServerGenerationJob {
   steps: {
     preparing: JobStepStatus;
     fiche: JobStepStatus;
+    presentation: JobStepStatus;
     mindmap: JobStepStatus;
     flashcards: JobStepStatus;
     quiz: JobStepStatus;
@@ -486,6 +591,7 @@ function parseJsonResponse(interaction: unknown): Record<string, unknown> | null
 function computeJobStepLabel(steps: ServerGenerationJob['steps']): string {
   if (steps.preparing === 'running') return 'Lecture et synthèse du cours…';
   if (steps.fiche === 'running') return 'Création de ta fiche…';
+  if (steps.presentation === 'running') return 'Présentation…';
   if (steps.mindmap === 'running') return 'Carte mentale…';
   if (steps.flashcards === 'running') return 'Flashcards…';
   if (steps.quiz === 'running') return 'Quiz…';
@@ -494,16 +600,18 @@ function computeJobStepLabel(steps: ServerGenerationJob['steps']): string {
 
 function computeJobProgress(steps: ServerGenerationJob['steps']): number {
   let score = 0;
-  if (steps.preparing === 'done') score += 10;
-  else if (steps.preparing === 'running') score += 5;
-  if (steps.fiche === 'done') score += 22;
-  else if (steps.fiche === 'running') score += 8;
-  if (steps.mindmap === 'done') score += 20;
-  else if (steps.mindmap === 'running') score += 7;
-  if (steps.flashcards === 'done') score += 24;
-  else if (steps.flashcards === 'running') score += 8;
-  if (steps.quiz === 'done') score += 24;
-  else if (steps.quiz === 'running') score += 8;
+  if (steps.preparing === 'done') score += 8;
+  else if (steps.preparing === 'running') score += 4;
+  if (steps.fiche === 'done') score += 18;
+  else if (steps.fiche === 'running') score += 6;
+  if (steps.presentation === 'done') score += 18;
+  else if (steps.presentation === 'running') score += 6;
+  if (steps.mindmap === 'done') score += 18;
+  else if (steps.mindmap === 'running') score += 6;
+  if (steps.flashcards === 'done') score += 19;
+  else if (steps.flashcards === 'running') score += 7;
+  if (steps.quiz === 'done') score += 19;
+  else if (steps.quiz === 'running') score += 7;
   return Math.min(99, score);
 }
 
@@ -678,6 +786,149 @@ function normalizeMindMap(
   return {
     centralTopic,
     branches,
+  };
+}
+
+function normalizeSlideKind(
+  rawKind: unknown,
+): 'titre' | 'plan' | 'idee' | 'exemple' | 'schema' | 'resume' | 'questions' {
+  if (
+    rawKind === 'titre' ||
+    rawKind === 'plan' ||
+    rawKind === 'idee' ||
+    rawKind === 'exemple' ||
+    rawKind === 'schema' ||
+    rawKind === 'resume' ||
+    rawKind === 'questions'
+  ) {
+    return rawKind;
+  }
+  return 'idee';
+}
+
+function normalizeDiagramType(
+  rawType: unknown,
+): 'etapes' | 'comparaison' | 'cycles' | 'bloc_central' {
+  if (
+    rawType === 'etapes' ||
+    rawType === 'comparaison' ||
+    rawType === 'cycles' ||
+    rawType === 'bloc_central'
+  ) {
+    return rawType;
+  }
+  return 'etapes';
+}
+
+function normalizePresentation(
+  rawPres: Record<string, unknown>,
+  rawCourseText: string,
+  fallbackTitle: string,
+  subject: string,
+  grade: string,
+) {
+  const deckTitle =
+    (typeof rawPres.deckTitle === 'string' && rawPres.deckTitle.trim()) ||
+    fallbackTitle;
+  const rawSlides = Array.isArray(rawPres.slides) ? rawPres.slides : [];
+
+  const slides = rawSlides
+    .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
+    .map((s, idx) => {
+      const kind = normalizeSlideKind(s.kind);
+      const rawSource = typeof s.sourceExcerpt === 'string' ? s.sourceExcerpt.trim() : '';
+      const excerpt = rawSource
+        ? findVerifiedExcerpt(rawSource, rawCourseText)
+        : { text: '', verified: false };
+
+      const bullets = Array.isArray(s.bullets)
+        ? s.bullets
+            .filter((b): b is string => typeof b === 'string' && b.trim().length > 0)
+            .map((b) => b.trim())
+            .slice(0, 6)
+        : [];
+
+      const questions = Array.isArray(s.questions)
+        ? s.questions
+            .filter((q): q is Record<string, unknown> => !!q && typeof q === 'object')
+            .map((q) => ({
+              question: typeof q.question === 'string' ? q.question.trim() : '',
+              hint: typeof q.hint === 'string' && q.hint.trim() ? q.hint.trim() : undefined,
+              answer: typeof q.answer === 'string' ? q.answer.trim() : '',
+            }))
+            .filter((q) => q.question && q.answer)
+            .slice(0, 5)
+        : [];
+
+      let diagram:
+        | {
+            type: 'etapes' | 'comparaison' | 'cycles' | 'bloc_central';
+            caption?: string;
+            nodes: Array<{ label: string; detail?: string }>;
+          }
+        | undefined;
+
+      if (s.diagram && typeof s.diagram === 'object') {
+        const d = s.diagram as Record<string, unknown>;
+        const nodes = Array.isArray(d.nodes)
+          ? d.nodes
+              .filter((n): n is Record<string, unknown> => !!n && typeof n === 'object')
+              .map((n) => ({
+                label: typeof n.label === 'string' ? n.label.trim() : '',
+                detail:
+                  typeof n.detail === 'string' && n.detail.trim()
+                    ? n.detail.trim()
+                    : undefined,
+              }))
+              .filter((n) => n.label)
+              .slice(0, 6)
+          : [];
+        if (nodes.length >= 2) {
+          diagram = {
+            type: normalizeDiagramType(d.type),
+            caption:
+              typeof d.caption === 'string' && d.caption.trim()
+                ? d.caption.trim()
+                : undefined,
+            nodes,
+          };
+        }
+      }
+
+      const kicker = typeof s.kicker === 'string' ? s.kicker.trim() : '';
+      const title =
+        (typeof s.title === 'string' && s.title.trim()) ||
+        (kind === 'titre' ? deckTitle : `Diapositive ${idx + 1}`);
+      const subtitle =
+        typeof s.subtitle === 'string' && s.subtitle.trim() ? s.subtitle.trim() : undefined;
+      const keyIdea =
+        typeof s.keyIdea === 'string' && s.keyIdea.trim() ? s.keyIdea.trim() : undefined;
+      const exampleText =
+        typeof s.exampleText === 'string' && s.exampleText.trim()
+          ? s.exampleText.trim()
+          : undefined;
+
+      return {
+        id: `slide-${idx}`,
+        kind,
+        title,
+        subtitle,
+        kicker: kicker || undefined,
+        keyIdea,
+        bullets: bullets.length > 0 ? bullets : undefined,
+        exampleText,
+        diagram,
+        questions: questions.length > 0 ? questions : undefined,
+        sourceExcerpt: excerpt.text || undefined,
+        excerptVerified: excerpt.text ? excerpt.verified : undefined,
+      };
+    })
+    .filter((s) => s.title);
+
+  return {
+    deckTitle,
+    subjectLabel: `${subject} · ${grade}`,
+    slides,
   };
 }
 
@@ -1130,6 +1381,7 @@ async function runGenerationJob(
 
     job.steps.preparing = 'done';
     job.steps.fiche = 'running';
+    job.steps.presentation = 'running';
     job.steps.mindmap = 'running';
     job.steps.flashcards = 'running';
     job.steps.quiz = 'running';
@@ -1255,22 +1507,58 @@ async function runGenerationJob(
         throw err;
       });
 
-    const [ficheOutcome, mindmapOutcome, flashcardsOutcome, quizOutcome] =
-      await Promise.allSettled([
-        fichePromise,
-        mindmapPromise,
-        flashcardsPromise,
-        quizPromise,
-      ]);
+    const presentationPromise = callGeminiWithRetry(ai, {
+      model: 'gemini-helium',
+      input: `${contextHeader}\n\nGénère une présentation pédagogique claire diapositive par diapositive (entre 9 et 15 diapositives), pensée pour être lue confortablement sur téléphone :\n- 1 diapo "titre" (titre du chapitre + sous-titre clair),\n- 1 diapo "plan" (les grandes étapes du cours dans "bullets"),\n- des diapos "idee" avec UNE seule idée claire par diapo ("keyIdea" en gros + 2 à 4 "bullets" courts),\n- au moins 1 diapo "exemple" tirée du cours quand un exemple, cas ou repère concret est présent,\n- 1 à 2 diapos "schema" avec un schéma simplifié ("diagram": type "etapes", "comparaison", "cycles" ou "bloc_central", avec 2 à 6 "nodes" courts),\n- 1 diapo "resume" ("L’essentiel à retenir" en 3 à 5 points),\n- 1 diapo "questions" avec 3 à 4 questions courtes pour s’entraîner (question, hint, answer).\nPour chaque affirmation issue du cours, fournis un "sourceExcerpt" exact mot pour mot copié du texte (chaîne vide uniquement pour "titre" et "plan"). Phrases simples, jamais de murs de texte.`,
+      system_instruction: baseRules,
+      store: false,
+      generation_config: { thinking_level: 'medium' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: PRESENTATION_SCHEMA,
+      },
+    })
+      .then((res) => {
+        const parsed = parseJsonResponse(res);
+        if (!parsed) throw new Error('EMPTY_PRESENTATION');
+        job.steps.presentation = 'done';
+        refreshJobProgress(job);
+        return parsed;
+      })
+      .catch((err) => {
+        job.steps.presentation = 'error';
+        refreshJobProgress(job);
+        throw err;
+      });
 
-    const firstFailure = [ficheOutcome, mindmapOutcome, flashcardsOutcome, quizOutcome].find(
-      (o): o is PromiseRejectedResult => o.status === 'rejected',
-    );
+    const [
+      ficheOutcome,
+      presentationOutcome,
+      mindmapOutcome,
+      flashcardsOutcome,
+      quizOutcome,
+    ] = await Promise.allSettled([
+      fichePromise,
+      presentationPromise,
+      mindmapPromise,
+      flashcardsPromise,
+      quizPromise,
+    ]);
+
+    const firstFailure = [
+      ficheOutcome,
+      presentationOutcome,
+      mindmapOutcome,
+      flashcardsOutcome,
+      quizOutcome,
+    ].find((o): o is PromiseRejectedResult => o.status === 'rejected');
     if (firstFailure) {
       throw firstFailure.reason;
     }
 
     const ficheData = (ficheOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
+    const presentationData = (presentationOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
     const mindmapData = (mindmapOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
     const flashcardsData = (flashcardsOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
     const quizData = (quizOutcome as PromiseFulfilledResult<Record<string, unknown>>).value;
@@ -1349,6 +1637,13 @@ async function runGenerationJob(
       `Fiche de ${subject}`;
     const summary = typeof ficheData.summary === 'string' ? ficheData.summary.trim() : '';
     const mindMap = normalizeMindMap(mindmapData, rawCourseText, title);
+    const presentation = normalizePresentation(
+      presentationData,
+      rawCourseText,
+      title,
+      subject,
+      grade,
+    );
 
     job.result = {
       title,
@@ -1357,6 +1652,7 @@ async function runGenerationJob(
       definitions,
       datesAndFormulas,
       mindMap,
+      presentation,
       flashcards,
       quiz,
     };
@@ -1429,6 +1725,7 @@ app.post('/api/generate', (req, res) => {
     steps: {
       preparing: 'pending',
       fiche: 'pending',
+      presentation: 'pending',
       mindmap: 'pending',
       flashcards: 'pending',
       quiz: 'pending',

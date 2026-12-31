@@ -448,6 +448,13 @@ export function LibraryView({
                       </button>
                       <button
                         type="button"
+                        onClick={() => onOpenSheet(sheet.id, 'presentation')}
+                        className="px-3.5 py-2 text-xs font-medium text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Diapos
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onOpenSheet(sheet.id, 'mindmap')}
                         className="px-3.5 py-2 text-xs font-medium text-[#111827] bg-white border border-[#D1D5DB] hover:border-[#111827] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                       >
